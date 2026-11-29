@@ -41,6 +41,10 @@ public static class ServerManager
         return new ServerPageState(server.LastHeartbeatUtc, server.HasPages, server.PageClosedUtc);
     }
 
+    /// <summary>该版本服务器本轮已收到的 HTTP 请求数；未运行时为 0。</summary>
+    public static long GetRequestCount(string folder) =>
+        Running.TryGetValue(folder, out var server) && server.IsListening ? server.RequestCount : 0;
+
     /// <summary>该版本是否还有游戏页面在发心跳（不含存档助手页）。</summary>
     public static bool HasGamePage(string folder) =>
         Running.TryGetValue(folder, out var server) && server.IsListening && server.HasGamePage;

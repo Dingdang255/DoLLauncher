@@ -445,6 +445,8 @@ public static class DownloadService
         var total = entries.Count;
         var root = Path.GetFullPath(destDir) + Path.DirectorySeparatorChar;
         Directory.CreateDirectory(destDir);
+        // 复用一块 1 MB 缓冲：ExtractToFile 每条目只给 80 KB，几千个文件时 syscall 与拷贝次数偏多
+        var buffer = new byte[1 << 20];
         for (var i = 0; i < total; i++)
         {
             var entry = entries[i];
@@ -465,7 +467,12 @@ public static class DownloadService
                 {
                     var parent = Path.GetDirectoryName(target);
                     if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-                    entry.ExtractToFile(target, overwrite: true);
+                    using var input = entry.Open();
+                    using var output = new FileStream(target, FileMode.Create, FileAccess.Write,
+                        FileShare.None, 64 * 1024, FileOptions.SequentialScan);
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                        output.Write(buffer, 0, read);
                 }
             }
 
@@ -778,8 +785,10 @@ public static class DownloadService
                 Version = AssetVersionText(a.Name),
                 Size = a.Size,
             })
-            .GroupBy(o => o.Version.Length > 0 ? o.Version : o.AssetName, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderByDescending(o => o.Size).First())
+            .GroupBy(o => AssetSeriesKey(o.AssetName), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(o => AssetVersion(o.AssetName))
+                          .ThenByDescending(o => o.Size)
+                          .First())
             .OrderByDescending(o => AssetVersion(o.AssetName))
             .ToList();
     }
@@ -1582,6 +1591,13 @@ public static class DownloadService
         var match = Regex.Match(name, @"[0-9]+(?:\.[0-9]+)+");
         return match.Success ? match.Value : "";
     }
+
+    /// <summary>
+    /// 资产名去掉版本号后的系列键：同一产品的不同版本归到一组，
+    /// 而同一 Release 里版本号相同的其它产品（如图包、附属包）不会被当成重复项合并掉。
+    /// </summary>
+    private static string AssetSeriesKey(string name) =>
+        Regex.Replace(name, @"[0-9]+(?:\.[0-9]+)+", "#");
 
     /// <summary>从资产名里取出版本号，用来在多个版本间选最新。</summary>
     private static Version AssetVersion(string name)

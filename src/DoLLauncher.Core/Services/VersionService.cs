@@ -21,9 +21,13 @@ public static class VersionService
         var cfg = AppConfig.Load();
         var list = new List<VersionInfo>();
 
+        CleanupTrashOnce();
+
         var dirs = Directory.Exists(Paths.VersionsDir)
             ? Directory.GetDirectories(Paths.VersionsDir).ToList()
             : new List<string>();
+        // .trash-* 是等待后台删除的目录，不能当成版本列出来
+        dirs.RemoveAll(d => Path.GetFileName(d).StartsWith('.'));
 
         var changed = false;
 
@@ -119,6 +123,64 @@ public static class VersionService
         var cfg = AppConfig.Load();
         cfg.Versions.RemoveAll(v => v.Folder == folder);
         AppConfig.Save(cfg);
+    }
+
+    private static int _trashCleanupDone;
+
+    /// <summary>
+    /// 删除版本目录：先把目录改名成 <c>.trash-*</c>（同一卷上是瞬时操作）让界面立刻返回，
+    /// 真正的递归删除交给后台线程，避免几百 MB 的小文件删除把界面卡住。
+    /// 改名失败（被占用 / 跨卷）时退回后台直接删除。
+    /// </summary>
+    public static void DeleteVersionDirectory(string folderPath, Action<string>? log = null)
+    {
+        var parent = Path.GetDirectoryName(folderPath);
+        if (string.IsNullOrEmpty(parent) || !Directory.Exists(folderPath)) return;
+
+        var trash = Path.Combine(parent, $".trash-{DateTime.Now:HHmmss}-{Path.GetFileName(folderPath)}");
+        try
+        {
+            Directory.Move(folderPath, trash);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"目录改名失败，改为后台直接删除：{ex.Message}");
+            Task.Run(() => TryDeleteTree(folderPath, log));
+            return;
+        }
+
+        Task.Run(() => TryDeleteTree(trash, log));
+    }
+
+    private static void TryDeleteTree(string path, Action<string>? log)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"清理目录失败（下次启动会重试）：{ex.Message}");
+        }
+    }
+
+    /// <summary>清一次上次没删完的 <c>.trash-*</c> 目录；由 <see cref="Scan"/> 在启动后触发一次。</summary>
+    private static void CleanupTrashOnce()
+    {
+        if (Interlocked.Exchange(ref _trashCleanupDone, 1) == 1) return;
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!Directory.Exists(Paths.VersionsDir)) return;
+                foreach (var dir in Directory.GetDirectories(Paths.VersionsDir, ".trash-*"))
+                    TryDeleteTree(dir, null);
+            }
+            catch
+            {
+                // 清理失败不影响启动
+            }
+        });
     }
 
     public static void UpdatePort(string folder, int port)

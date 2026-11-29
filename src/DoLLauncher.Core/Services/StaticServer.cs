@@ -28,6 +28,7 @@ public sealed class StaticServer : ILocalServer
     private CancellationTokenSource? _cts;
     private DateTime _lastProblemLoggedAt = DateTime.MinValue;
     private long _lastHeartbeatUtcTicks;
+    private long _requestCount;
 
     /// <summary>当前还开着的页面（page id → 最后心跳时间 ticks）。游戏页与存档助手页各占一项。</summary>
     private readonly ConcurrentDictionary<string, long> _pageHeartbeats = new(StringComparer.Ordinal);
@@ -152,6 +153,12 @@ public sealed class StaticServer : ILocalServer
     public string GameUrl => $"http://127.0.0.1:{Port}/";
     public string SaveHelperUrl => $"http://127.0.0.1:{Port}/__launcher/saves.html";
 
+    /// <summary>
+    /// 本轮监听收到的 HTTP 请求数。用于区分「浏览器确实打开过页面」与
+    /// 「浏览器把 URL 交给别的实例后启动器进程自行退出」这两种进程退出。
+    /// </summary>
+    public long RequestCount => Interlocked.Read(ref _requestCount);
+
     /// <summary>最近一次收到页面心跳的时间（UTC）；页面还没发过心跳时为 null。</summary>
     public DateTime? LastHeartbeatUtc
     {
@@ -214,6 +221,7 @@ public sealed class StaticServer : ILocalServer
             // 心跳与页面状态全部从头开始：上一轮留下的旧心跳 / 关闭事件会让新页面一登记就被误判。
             Interlocked.Exchange(ref _lastHeartbeatUtcTicks, 0);
             Interlocked.Exchange(ref _pageClosedUtcTicks, 0);
+            Interlocked.Exchange(ref _requestCount, 0);
             _pageHeartbeats.Clear();
         }
         // 旧镜像回滚/迁移会读写数百 MB，放到后台做，避免启动器界面在拉起浏览器时卡住。
@@ -286,6 +294,7 @@ public sealed class StaticServer : ILocalServer
                 using var stream = client.GetStream();
                 var request = await ReadRequestAsync(stream, ct);
                 if (request == null) return;
+                Interlocked.Increment(ref _requestCount);
                 await RouteAsync(stream, request.Value.Header, request.Value.Leftover, ct);
             }
             catch

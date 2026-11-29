@@ -1903,7 +1903,8 @@ public partial class MainWindow : Window
             BrowserService.Close(version.Folder);
             ServerManager.Stop(version.Folder);
             BrowserDataCleaner.CleanVersion(version, Log);
-            Directory.Delete(version.FullPath, recursive: true);
+            // 目录改名是瞬时的，递归删除交给后台，界面立刻刷新
+            VersionService.DeleteVersionDirectory(version.FullPath, Log);
             VersionService.RemoveEntry(version.Folder);
             Log("已删除：" + version.FullPath);
             ReloadVersions();
@@ -1938,6 +1939,16 @@ public partial class MainWindow : Window
 
             var vm = _versions.FirstOrDefault(v => v.Info.Folder == folder);
             var name = vm?.Info.DisplayName ?? Path.GetFileName(folder.TrimEnd('\\', '/'));
+
+            // 浏览器进程退了但一个页面请求都没收到：多半是 Edge / Chrome 把 URL 交给另一个实例后
+            // 启动器启动的那个进程自行退出，页面其实还在加载。此时停服会让用户看到「无法访问 127.0.0.1」，
+            // 交给心跳 / 首次心跳宽限去判断。
+            if (ServerManager.GetRequestCount(folder) == 0)
+            {
+                Log($"浏览器进程已退出，但还没收到任何页面请求，先保留本地服务器：{name}");
+                return;
+            }
+
 
             var behavior = (AppConfig.Load().General.ClosePageBehavior ?? "close").Trim().ToLowerInvariant();
             if (behavior == "ask" &&

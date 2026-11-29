@@ -30,6 +30,9 @@ public interface ILocalServer : IDisposable
     /// <summary>最后一个页面主动上报关闭的时间（UTC）。</summary>
     DateTime? PageClosedUtc { get; }
 
+    /// <summary>本轮监听收到的 HTTP 请求数；用来判断页面是否真的被打开过。</summary>
+    long RequestCount { get; }
+
     /// <summary>开始监听。</summary>
     void Start();
 

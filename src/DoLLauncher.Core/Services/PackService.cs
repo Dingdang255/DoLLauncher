@@ -390,8 +390,20 @@ public static class PackService
         writer.Write(text);
     }
 
+    /// <summary>本身已经压缩过的格式：再压一遍只烧 CPU，体积几乎不降。</summary>
+    private static readonly HashSet<string> PrecompressedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".zip", ".modpack", ".crypt", ".7z", ".rar", ".gz",
+        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico",
+        ".mp3", ".ogg", ".wav", ".mp4", ".webm",
+        ".woff", ".woff2", ".ttf", ".otf",
+    };
+
     private static void AddFile(ZipArchive archive, string entryName, string sourcePath)
     {
-        archive.CreateEntryFromFile(sourcePath, entryName, CompressionLevel.Optimal);
+        var level = PrecompressedExtensions.Contains(Path.GetExtension(sourcePath))
+            ? CompressionLevel.NoCompression
+            : CompressionLevel.Optimal;
+        archive.CreateEntryFromFile(sourcePath, entryName, level);
     }
 }

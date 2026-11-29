@@ -591,18 +591,9 @@ public partial class VersionDetailPage : ContentPage
                 BrowserDataCleaner.CleanVersion(_version, msg => LogService.Append(msg));
                 LauncherStatusService.Sync();
             });
-            try
-            {
-                await Task.Run(() => Directory.Delete(_version.FullPath, recursive: true));
-            }
-            catch (Exception ex)
-            {
-                // 目录被占用或没有权限时保留配置条目，方便用户处理后重试。
-                LogService.Error("删除版本目录失败", ex);
-                await PlatformServices.Dialogs.ErrorAsync(
-                    "删除失败：目录可能被占用或没有权限。\n\n" + ex.Message);
-                return;
-            }
+            // 目录改名瞬时完成，递归删除在后台进行，避免大版本目录删除卡住界面
+            VersionService.DeleteVersionDirectory(_version.FullPath,
+                msg => LogService.Append(msg));
 
             VersionService.RemoveEntry(_version.Folder);
             LogService.Append("已删除：" + _version.FullPath);
