@@ -4,6 +4,7 @@ using DoLLauncher.Maui.Controls;
 using DoLLauncher.Maui.Platform;
 using DoLLauncher.Platform;
 using DoLLauncher.Services;
+using DoLLauncher.Services.Neo;
 using Microsoft.Maui.ApplicationModel.DataTransfer;
 
 namespace DoLLauncher.Maui;
@@ -15,6 +16,7 @@ public partial class VersionDetailPage : ContentPage
     private bool _busy;
     private bool _checking;
     private string _runLog = string.Empty;
+    private NeoVersionStatus? _neoStatus;
 
     public VersionDetailPage(VersionInfo version)
     {
@@ -35,6 +37,7 @@ public partial class VersionDetailPage : ContentPage
         RefreshStatus();
         _ = CheckProblemsAsync();
         _ = LoadRunLogAsync();
+        _ = RefreshNeoAsync();
     }
 
     /// <summary>读取启动器日志末尾作为「运行记录」预览，完整内容在独立查看界面打开。</summary>
@@ -119,6 +122,8 @@ public partial class VersionDetailPage : ContentPage
         ExportButton.IsEnabled = !_busy;
         IntegrityButton.IsEnabled = !_busy && !_version.IsFileMode;
         DeleteButton.IsEnabled = !_busy;
+        NeoInjectButton.IsEnabled = !_busy && _neoStatus?.CanInject == true;
+        NeoRestoreButton.IsEnabled = !_busy && _neoStatus?.HasOriginal == true;
     }
 
     /// <summary>该详情页是否对应指定版本目录。</summary>
@@ -516,13 +521,14 @@ public partial class VersionDetailPage : ContentPage
         var name = string.IsNullOrWhiteSpace(_version.Folder) ? _version.DisplayName : _version.Folder;
         var path = Path.Combine(dir, name + ".dolpack");
 
-        SetBusy(true, "正在导出…");
+        SetBusy(true, "正在导出…", "正在收集版本文件", 0);
         try
         {
             Directory.CreateDirectory(dir);
             LogService.Append($"[导出] 开始导出 {_version.DisplayName} → {path}");
             await Task.Run(() => PackService.Export(_version, includeGame, path, note,
-                msg => LogService.Append("[导出] " + msg)));
+                msg => LogService.Append("[导出] " + msg),
+                p => BusyDetailText("正在写入版本包", p)));
             LogService.Append("[导出] 完成：" + path);
 
             // 优先用系统「保存到文件」；不支持时退回收起面板让用户另存。
@@ -578,7 +584,11 @@ public partial class VersionDetailPage : ContentPage
                 "删除版本", "删除", danger: true))
             return;
 
-        SetBusy(true, "正在删除版本…");
+        var tracker = new WorkProgress();
+        using var watcher = new Controls.ProgressWatcher(tracker.Snapshot,
+            (text, percent) => BusyDetailText(text, percent));
+        tracker.Stage("正在清理版本缓存", 0, 0, 0);
+        SetBusy(true, "正在删除版本…", "正在清理版本缓存", 0);
         try
         {
             GameSurface.CloseFor(_version.Folder);
@@ -591,9 +601,9 @@ public partial class VersionDetailPage : ContentPage
                 BrowserDataCleaner.CleanVersion(_version, msg => LogService.Append(msg));
                 LauncherStatusService.Sync();
             });
-            // 目录改名瞬时完成，递归删除在后台进行，避免大版本目录删除卡住界面
-            VersionService.DeleteVersionDirectory(_version.FullPath,
-                msg => LogService.Append(msg));
+            // 逐文件删除并回报进度；删上万个文件在 Android 上很慢，需要可见进度
+            await Task.Run(() => VersionService.DeleteVersionDirectory(_version.FullPath,
+                msg => LogService.Append(msg), tracker));
 
             VersionService.RemoveEntry(_version.Folder);
             LogService.Append("已删除：" + _version.FullPath);
@@ -629,15 +639,167 @@ public partial class VersionDetailPage : ContentPage
             "打开文件夹");
     }
 
-    private void SetBusy(bool busy, string message = "处理中…")
+    // ---------- ModLoader Neo ----------
+
+    /// <summary>探测当前版本是否已带加载器，决定按钮与徽标（读大文件放后台）。</summary>
+    private async Task RefreshNeoAsync()
+    {
+        NeoVersionStatus status;
+        try
+        {
+            status = await Task.Run(() => NeoInstallService.GetStatus(_version));
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("检测 ModLoader 状态失败", ex);
+            NeoVersionLabel.Text = "检测失败";
+            return;
+        }
+
+        _neoStatus = status;
+        NeoBadge.IsVisible = status.HasLoader;
+        NeoVersionLabel.Text = status.HasLoader
+            ? (string.IsNullOrWhiteSpace(status.LoaderNeoVersion) ? "ModLoader Neo" : "ModLoader Neo " + status.LoaderNeoVersion)
+            : status.HasLegacyLoader
+                ? "ModLoader (JML)"
+                : _version.IsFileMode ? "file:// 模式不支持注入" : "未注入";
+        NeoInjectButton.IsVisible = status.CanInject;
+        NeoRestoreButton.IsVisible = status.HasOriginal;
+        RefreshStatus();
+    }
+
+    private async void OnNeoInjectClicked(object? sender, EventArgs e)
+    {
+        if (_busy) return;
+        if (ServerManager.IsRunning(_version.Folder))
+        {
+            await PlatformServices.Dialogs.WarnAsync(NeoErrorText.Describe(NeoErrorCode.Busy));
+            return;
+        }
+
+        var isolate = AppConfig.Load().General.NeoIsolateStorage;
+
+        SetBusy(true, "正在分析游戏 HTML…");
+        NeoInstallPlan plan;
+        try
+        {
+            plan = await Task.Run(() => NeoInstallService.Plan(_version, isolate));
+        }
+        catch (NeoException ex)
+        {
+            SetBusy(false);
+            await PlatformServices.Dialogs.ErrorAsync(ex.Message);
+            return;
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false);
+            LogService.Error("ModLoader 注入预览失败", ex);
+            await PlatformServices.Dialogs.ErrorAsync("预览失败：" + ex.Message);
+            return;
+        }
+        SetBusy(false);
+
+        if (!plan.Checks.Ok)
+        {
+            await PlatformServices.Dialogs.ErrorAsync(
+                "注入前自检未通过：" + plan.Checks.FailedText + "\n已中止，原文件未改动。");
+            return;
+        }
+
+        if (!await PlatformServices.Dialogs.ConfirmAsync(NeoPresenter.Plan(plan), "注入 ModLoader Neo", "开始注入"))
+            return;
+
+        var tracker = new WorkProgress();
+        using var watcher = new Controls.ProgressWatcher(tracker.Snapshot,
+            (text, percent) => BusyDetailText(text, percent));
+
+        SetBusy(true, "正在注入 ModLoader Neo…", "正在生成注入内容", 0);
+        NeoInstallResult result;
+        try
+        {
+            result = await Task.Run(() => NeoInstallService.Execute(_version, isolate, null, tracker));
+        }
+        catch (NeoException ex)
+        {
+            SetBusy(false);
+            await PlatformServices.Dialogs.ErrorAsync(ex.Message + "\n原文件未改动。");
+            return;
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false);
+            LogService.Error("ModLoader 注入失败", ex);
+            await PlatformServices.Dialogs.ErrorAsync("注入失败：" + ex.Message);
+            return;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+
+        await RefreshNeoAsync();
+
+        var detail = NeoPresenter.Result(result) + "\n\n" + string.Join("\n", NeoPresenter.PlanDetails(plan));
+        await TextViewerPage.ShowAsync("注入结果", detail, _version.DisplayName);
+    }
+
+    private async void OnNeoRestoreClicked(object? sender, EventArgs e)
+    {
+        if (_busy) return;
+        if (ServerManager.IsRunning(_version.Folder))
+        {
+            await PlatformServices.Dialogs.WarnAsync(NeoErrorText.Describe(NeoErrorCode.Busy));
+            return;
+        }
+
+        if (!await PlatformServices.Dialogs.ConfirmAsync(
+                "将用注入前保留的原始 HTML 覆盖当前文件，当前版本会失去 ModLoader Neo 与内置 Mod 管理器。\n存档与磁盘模组不受影响。",
+                "恢复原版", "恢复", danger: true))
+            return;
+
+        var tracker = new WorkProgress();
+        using var watcher = new Controls.ProgressWatcher(tracker.Snapshot,
+            (text, percent) => BusyDetailText(text, percent));
+
+        SetBusy(true, "正在恢复原版…", "正在恢复原版 HTML", 0);
+        try
+        {
+            await Task.Run(() => NeoInstallService.Restore(_version, null, tracker));
+            await PlatformServices.Dialogs.InfoAsync("已恢复原版 HTML。", "恢复完成");
+        }
+        catch (NeoException ex)
+        {
+            await PlatformServices.Dialogs.ErrorAsync(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("恢复原版失败", ex);
+            await PlatformServices.Dialogs.ErrorAsync("恢复失败：" + ex.Message);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+
+        await RefreshNeoAsync();
+    }
+
+    private void SetBusy(bool busy, string message = "处理中…", string? detail = null, double? percent = null)
     {
         _busy = busy;
         BusyLabel.Text = message;
         BusyOverlay.IsVisible = busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         RefreshStatus();
         if (!busy) ApplyProblems(_problems);
         else ProblemButton.IsEnabled = false;
     }
+
+    /// <summary>从后台线程更新遮罩上的进度文案。</summary>
+    private void BusyDetailText(string text, double? percent = null) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+            Controls.BusyUi.ShowDetail(BusyDetail, BusyOverlay.IsVisible, text, percent));
 
     private sealed record ProblemItem(string Title, string Detail);
 }

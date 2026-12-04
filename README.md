@@ -18,6 +18,7 @@
 | --- | --- |
 | 版本管理 | 扫描、添加、启动 / 停止、导出与导入 `.dolpack` / `.zip`；卡片式列表与运行状态 |
 | 模组管理 | 导入或拖拽安装、启停、排序、详情与 README、同名 / 缺前置 / 版本不满足提示 |
+| 注入 ModLoader | 给不含 ModLoader 的原版 HTML 就地注入 ModLoader Neo（内置 2.6 MB 资产，无需下载整包），带预览、落盘自检与一键恢复原版 |
 | 下载中心 | 游戏本体支持汉化整包 / ModLoader Neo 两种来源，镜像测速与分块并行下载；模组市场按索引搜索、筛选、选资产版本并一键装到选中版本；支持 Lyra 整合包与启动预取索引 |
 | 存档助手 | 同源页面导出 / 导入 / 删除单个存档槽，备份到 `backups/`；支持 DoL 原生 `.save` 存档的导入 / 导出，Android 端导出走系统保存对话框 |
 | 剧情 | 选择版本与存档作为起点，配合「剧情分支模拟」模组展开分支树，查看节点详情并导出图片 / JSON |
@@ -146,6 +147,7 @@ dotnet workload install maui-android
 - 启动器图标（`Assets/dol.ico`、`Assets/dol-favicon.png`）由 Degrees of Lewdity（作者 [Vrelnir](https://www.vrelnir.com/)）游戏美术资源中的网页小图标，与 [DoL 中文维基](https://degreesoflewditycn.miraheze.org/) 使用的站点图标去背景合成，仅用于标识本项目
 - 相关图像版权所有者所有，**不包含在本仓库的 MIT 许可范围内**
 - 游戏本体、模组、图片包与汉化资源均由各自作者发布，本仓库不分发
+- 注入用的 ModLoader Neo 资产（`src/DoLLauncher.Core/Assets/neo/`）来自 [SayakoFurry/ModLoader-Neo](https://github.com/SayakoFurry/ModLoader-Neo)，MIT 许可，署名与第三方组件说明见同目录 `NOTICE.md`；其中两个 UI mod 包版权归原 Mod 作者
 - 下载中心引用的仓库与市场索引归各自维护者所有
 
 ## 许可证

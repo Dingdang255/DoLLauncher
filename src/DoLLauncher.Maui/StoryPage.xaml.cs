@@ -604,6 +604,8 @@ public partial class StoryPage : ContentView
             Margin = new Thickness(indent, 0, 0, 6),
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 8 },
+            // 只按内容撑开，不再拉满整行留出大片空白
+            HorizontalOptions = LayoutOptions.Start,
             Content = content,
         };
         ApplyRowBackground(row, false);
@@ -1039,7 +1041,7 @@ public partial class StoryPage : ContentView
             return;
         }
 
-        SetBusy(true);
+        SetBusy(true, "正在生成分支数据");
         try
         {
             await ExportJsonCoreAsync();
@@ -1128,7 +1130,7 @@ public partial class StoryPage : ContentView
             return;
         }
 
-        SetBusy(true);
+        SetBusy(true, "正在渲染分支图");
         try
         {
             var png = await MainThread.InvokeOnMainThreadAsync(CaptureContentPng);
@@ -1239,9 +1241,10 @@ public partial class StoryPage : ContentView
 
     // ---------- 杂项 ----------
 
-    private void SetBusy(bool busy)
+    private void SetBusy(bool busy, string? detail = null, double? percent = null)
     {
         BusyOverlay.IsVisible = busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         UpdateSimButtons();
     }
 

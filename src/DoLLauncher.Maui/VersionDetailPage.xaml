@@ -26,7 +26,7 @@
                         <VerticalStackLayout Spacing="10">
                             <Label Text="版本信息" Style="{StaticResource SettingsItemTitle}" />
 
-                            <Grid ColumnDefinitions="82,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                            <Grid ColumnDefinitions="82,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
                                   RowSpacing="8" ColumnSpacing="8">
                                 <Label Grid.Row="0" Grid.Column="0" Text="游戏版本" FontSize="13"
                                        TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
@@ -53,6 +53,20 @@
                                        TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
                                 <Label x:Name="StatusLabel" Grid.Row="3" Grid.Column="1" FontSize="13"
                                        FontAttributes="Bold" />
+
+                                <Label Grid.Row="4" Grid.Column="0" Text="ModLoader" FontSize="13"
+                                       TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+                                <HorizontalStackLayout Grid.Row="4" Grid.Column="1" Spacing="6">
+                                    <Border x:Name="NeoBadge" IsVisible="False"
+                                            Padding="6,1" StrokeThickness="0" StrokeShape="RoundRectangle 4"
+                                            VerticalOptions="Center"
+                                            BackgroundColor="{AppThemeBinding Light=#D8E9FF, Dark=#1E3A5F}">
+                                        <Label Text="Neo" FontSize="10"
+                                               TextColor="{AppThemeBinding Light=#1B5E9E, Dark=#8CC4FF}" />
+                                    </Border>
+                                    <Label x:Name="NeoVersionLabel" FontSize="13" VerticalOptions="Center"
+                                           Text="检测中…" />
+                                </HorizontalStackLayout>
                             </Grid>
 
                             <BoxView HeightRequest="1" Opacity="0.15" />
@@ -122,7 +136,7 @@
                                                 Tapped="OnLaunchClicked" />
 
                             <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowSpacing="8"
-                                  RowDefinitions="Auto,Auto,Auto,Auto">
+                                  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                                 <ctl:IconActionView x:Name="StopButton" Grid.Row="0" Grid.Column="0"
                                                     Glyph="{x:Static local:IconGlyph.Stop}"
                                                     Text="停止" IsEnabled="False"
@@ -143,7 +157,15 @@
                                                     Glyph="{x:Static local:IconGlyph.CheckmarkCircle}"
                                                     Text="完整性检查"
                                                     Tapped="OnIntegrityClicked" />
-                                <ctl:IconActionView x:Name="DeleteButton" Grid.Row="3" Grid.ColumnSpan="2"
+                                <ctl:IconActionView x:Name="NeoInjectButton" Grid.Row="3" Grid.ColumnSpan="2"
+                                                    Glyph="{x:Static local:IconGlyph.PuzzlePiece}"
+                                                    Text="注入 ModLoader Neo" IsVisible="False"
+                                                    Tapped="OnNeoInjectClicked" />
+                                <ctl:IconActionView x:Name="NeoRestoreButton" Grid.Row="4" Grid.ColumnSpan="2"
+                                                    Glyph="{x:Static local:IconGlyph.ArrowClockwise}"
+                                                    Text="恢复原版 HTML" IsVisible="False"
+                                                    Tapped="OnNeoRestoreClicked" />
+                                <ctl:IconActionView x:Name="DeleteButton" Grid.Row="5" Grid.ColumnSpan="2"
                                                     Glyph="{x:Static local:IconGlyph.Delete}"
                                                     Text="删除版本" Variant="danger"
                                                     Tapped="OnDeleteClicked" />
@@ -199,6 +221,8 @@
                 <ActivityIndicator IsRunning="True" Color="White" HorizontalOptions="Center" />
                 <Label x:Name="BusyLabel" Text="处理中…" FontSize="12" TextColor="White"
                        HorizontalTextAlignment="Center" />
+                <Label x:Name="BusyDetail" IsVisible="False" FontSize="11" TextColor="#D0D0D0"
+                       HorizontalTextAlignment="Center" Padding="24,0" />
             </VerticalStackLayout>
         </Grid>
 

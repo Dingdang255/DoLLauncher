@@ -1,10 +1,14 @@
 using System.IO;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using DoLLauncher.Controls;
 using DoLLauncher.Core.Browser;
@@ -19,6 +23,7 @@ public partial class MainWindow
 {
     private StoryBranchTree? _storyBranch;
     private StoryBranchNode? _selectedBranchNode;
+    private DispatcherTimer? _branchScrollTimer;
     private string _storyBranchFolder = "";
     private bool _storyBranchLoading;
     private bool _storySimBusy;
@@ -665,7 +670,7 @@ public partial class MainWindow
 
         AddBranchLine(panel, "耗时", node.DurationMs + " ms");
         if (node.CutByDepth) AddBranchLine(panel, "截断", "已达到深度上限，未继续展开");
-        if (node.MergedInto.Length > 0) AddBranchLine(panel, "合并", "该时间线已收束至节点 " + node.MergedInto + "（同一段落）");
+        if (node.MergedInto.Length > 0) AddBranchMergeLine(panel, node.MergedInto);
 
         if (StoryBranchContinueBtn != null) StoryBranchContinueBtn.Content = "继续模拟";
         UpdateStorySimButton();
@@ -773,6 +778,104 @@ public partial class MainWindow
         row.Children.Add(labelBlock);
         row.Children.Add(valueBlock);
         panel.Children.Add(row);
+    }
+
+    /// <summary>「合并」行：目标节点编号可点击，点击后选中并滚动定位到该节点。</summary>
+    private void AddBranchMergeLine(StackPanel panel, string targetId)
+    {
+        var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var labelBlock = new TextBlock
+        {
+            Text = "合并",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("MutedBrush"),
+        };
+        Grid.SetColumn(labelBlock, 0);
+
+        var valueBlock = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("TextBrush"),
+        };
+        valueBlock.Inlines.Add(new Run("该时间线已收束至节点 "));
+
+        var link = new TextBlock
+        {
+            Text = targetId,
+            FontSize = 12,
+            Cursor = Cursors.Hand,
+            TextDecorations = TextDecorations.Underline,
+            Foreground = (Brush)FindResource("AccentBrush"),
+            ToolTip = "点击定位到该节点",
+        };
+        link.MouseLeftButtonUp += (_, _) => FocusStoryBranchNode(targetId);
+        valueBlock.Inlines.Add(new InlineUIContainer(link) { BaselineAlignment = BaselineAlignment.Center });
+        valueBlock.Inlines.Add(new Run("（同一段落）"));
+        Grid.SetColumn(valueBlock, 1);
+
+        row.Children.Add(labelBlock);
+        row.Children.Add(valueBlock);
+        panel.Children.Add(row);
+    }
+
+    /// <summary>选中指定节点并像素级滚动到该节点所在位置。</summary>
+    private void FocusStoryBranchNode(string nodeId)
+    {
+        if (_storyBranch?.Root == null) return;
+        var node = FindStoryBranchNode(_storyBranch.Root, nodeId);
+        if (node == null) return;
+
+        StoryBranchGraph.SelectNode(nodeId);
+        ShowStoryBranchDetail(node);
+
+        if (!StoryBranchGraph.TryGetNodeAnchor(nodeId, out var x, out var y)) return;
+        var targetY = Math.Clamp(y - StoryBranchScroll.ViewportHeight / 2, 0, Math.Max(0, StoryBranchScroll.ScrollableHeight));
+        var targetX = Math.Clamp(x - 40, 0, Math.Max(0, StoryBranchScroll.ScrollableWidth));
+        AnimateBranchScroll(targetX, targetY);
+    }
+
+    /// <summary>让画布平滑滚动到目标偏移，而不是瞬间跳过去。</summary>
+    private void AnimateBranchScroll(double targetX, double targetY)
+    {
+        _branchScrollTimer?.Stop();
+        _branchScrollTimer = null;
+
+        var startX = StoryBranchScroll.HorizontalOffset;
+        var startY = StoryBranchScroll.VerticalOffset;
+        var deltaX = targetX - startX;
+        var deltaY = targetY - startY;
+        if (Math.Abs(deltaX) < 0.5 && Math.Abs(deltaY) < 0.5) return;
+
+        var duration = 320.0;
+        var watch = Stopwatch.StartNew();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, watch.Elapsed.TotalMilliseconds / duration);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            StoryBranchScroll.ScrollToHorizontalOffset(startX + deltaX * eased);
+            StoryBranchScroll.ScrollToVerticalOffset(startY + deltaY * eased);
+            if (t < 1) return;
+            timer.Stop();
+            if (ReferenceEquals(_branchScrollTimer, timer)) _branchScrollTimer = null;
+        };
+        _branchScrollTimer = timer;
+        timer.Start();
+    }
+
+    private static StoryBranchNode? FindStoryBranchNode(StoryBranchNode node, string id)
+    {
+        if (node.Id == id) return node;
+        foreach (var child in node.Children)
+        {
+            var found = FindStoryBranchNode(child, id);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private void AddBranchSection(StackPanel panel, string title)

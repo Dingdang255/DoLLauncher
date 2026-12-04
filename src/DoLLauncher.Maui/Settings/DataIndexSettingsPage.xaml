@@ -39,6 +39,18 @@
                 </Grid>
             </Border>
 
+            <Border Style="{StaticResource SettingsCard}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <VerticalStackLayout Grid.Column="0" Spacing="4" VerticalOptions="Center">
+                        <Label Text="注入 ModLoader 时隔离 Mod 存储" Style="{StaticResource SettingsItemTitle}" />
+                        <Label Style="{StaticResource SettingsHint}"
+                               Text="每个注入版本使用独立存储命名空间，避免读到旧版遗留的模组缓存（可能让游戏启动报错）。" />
+                    </VerticalStackLayout>
+                    <Switch x:Name="NeoIsolateSwitch" Grid.Column="1" VerticalOptions="Center"
+                            Toggled="OnNeoIsolateToggled" />
+                </Grid>
+            </Border>
+
         </VerticalStackLayout>
     </ScrollView>
 

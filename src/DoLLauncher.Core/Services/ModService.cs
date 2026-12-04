@@ -159,7 +159,7 @@ public static class ModService
     /// 把已校验的模组包导入版本的 mods 目录：先写入 mods 下的隐藏临时目录，逐个校验后只把有效模组移入 mods。
     /// </summary>
     public static ModPackImportResult ImportPack(string versionDir, string packPath, ZipArchive zip,
-        ModPackInfo info, Action<string> log)
+        ModPackInfo info, Action<string> log, WorkProgress? progress = null)
     {
         if (!info.IsValid)
             throw new InvalidOperationException("这个压缩包不是可识别的模组包。");
@@ -188,6 +188,7 @@ public static class ModService
 
         var result = new ModPackImportResult();
         var staged = new List<string>();
+        progress?.Stage("正在导入模组", copySelf ? 1 : candidates.Count, 0.02, 0.92);
 
         try
         {
@@ -203,11 +204,13 @@ public static class ModService
                     TryDeleteFile(path);
                     result.Failed.Add(name);
                 }
+                progress?.Advance();
             }
             else
             {
                 foreach (var (entry, entryName) in candidates)
                 {
+                    progress?.Advance();
                     var name = SanitizeFileName(Path.GetFileName(entryName));
                     if (name.Length == 0) continue;
 
@@ -710,14 +713,18 @@ public static class ModService
     }
 
     /// <summary>导入一批模组 zip（支持包内多套一层目录），返回成功数量。</summary>
-    public static int ImportFiles(string versionDir, IEnumerable<string> files, Action<string> log)
+    public static int ImportFiles(string versionDir, IEnumerable<string> files, Action<string> log,
+        WorkProgress? progress = null)
     {
         var modsDir = ModsDir(versionDir);
         Directory.CreateDirectory(modsDir);
         var count = 0;
+        var fileList = files.ToList();
+        progress?.Stage("正在导入模组", fileList.Count, 0.1, 0.9);
 
-        foreach (var file in files)
+        foreach (var file in fileList)
         {
+            progress?.Advance();
             if (!File.Exists(file)) continue;
             if (!IsModPackage(file))
             {

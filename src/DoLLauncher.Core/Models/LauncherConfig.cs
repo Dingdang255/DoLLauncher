@@ -94,6 +94,9 @@ public sealed class GeneralSettings
     /// <summary>页面日志上报的合并间隔（毫秒）。</summary>
     [JsonPropertyName("logFlushMs")] public int LogFlushMs { get; set; } = 1000;
 
+    /// <summary>是否在游戏页面显示实时日志悬浮球；关闭后仍照常采集日志，只是不显示悬浮入口。</summary>
+    [JsonPropertyName("showGameLogBall")] public bool ShowGameLogBall { get; set; } = true;
+
     /// <summary>游戏浏览器承载方式：profile（独立 Profile）/ default（系统默认）/ custom（自定义）/ webview2。</summary>
     [JsonPropertyName("browserMode")] public string BrowserMode { get; set; } = "profile";
 
@@ -144,6 +147,9 @@ public sealed class GeneralSettings
 
     /// <summary>启动器启动时自动检测 GitHub 最新 Release 并在有更新时弹窗提醒。</summary>
     [JsonPropertyName("autoCheckUpdate")] public bool AutoCheckUpdate { get; set; } = true;
+
+    /// <summary>注入 ModLoader 时使用独立存储命名空间，避免旧版残留模组串入当前版本。</summary>
+    [JsonPropertyName("neoIsolateStorage")] public bool NeoIsolateStorage { get; set; } = true;
 
     /// <summary>用户在更新弹窗里勾选「今日内不再提醒」后记录的日期（yyyy-MM-dd）。</summary>
     [JsonPropertyName("updateSkipDate")] public string UpdateSkipDate { get; set; } = string.Empty;

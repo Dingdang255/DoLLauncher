@@ -141,12 +141,13 @@ public static class BackupService
 
     // ---------- 整版快照 ----------
 
-    public static string CreateSnapshot(VersionInfo version, bool includeGame, Action<string> log, string prefix = "snapshot")
+    public static string CreateSnapshot(VersionInfo version, bool includeGame, Action<string> log,
+        string prefix = "snapshot", Action<double>? progress = null)
     {
         var folder = VersionDir(version.Folder);
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"{prefix}-{Stamp()}.dolpack");
-        PackService.Export(version, includeGame, path, "启动器备份", log);
+        PackService.Export(version, includeGame, path, "启动器备份", log, progress);
         return path;
     }
 

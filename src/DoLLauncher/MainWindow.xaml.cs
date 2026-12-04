@@ -302,6 +302,10 @@ public partial class MainWindow : Window
             ModCountText.Text = string.Empty;
             LegacyTargetPanel.Visibility = Visibility.Collapsed;
             UpdateButtons();
+            NeoLoaderBadge.Visibility = Visibility.Collapsed;
+            NeoInjectBtn.Visibility = Visibility.Collapsed;
+            NeoRestoreBtn.Visibility = Visibility.Collapsed;
+            UpdateNeoActionGroup();
             return;
         }
 
@@ -336,6 +340,7 @@ public partial class MainWindow : Window
         }
 
         UpdateButtons();
+        _ = NeoRefreshStatusAsync(version);
     }
 
     private void LoadMods(VersionInfo version)
@@ -763,12 +768,175 @@ public partial class MainWindow : Window
     {
         var selected = ModList.SelectedItems.Cast<ModVm>().ToList();
         var usable = _selected != null && !_selected.Info.IsFileMode;
-        ImportModBtn.IsEnabled = usable;
-        ModDetailBtn.IsEnabled = usable && selected.Count == 1;
-        RenameModBtn.IsEnabled = usable && selected.Count == 1;
-        DeleteModBtn.IsEnabled = usable && selected.Count > 0;
-        BatchEnableBtn.IsEnabled = usable && selected.Count > 0;
-        BatchDisableBtn.IsEnabled = usable && selected.Count > 0;
+        SetModToolbarButton(ImportModBtn, usable);
+        SetModToolbarButton(ModDetailBtn, usable && selected.Count == 1);
+        SetModToolbarButton(RenameModBtn, usable && selected.Count == 1);
+        SetModToolbarButton(DeleteModBtn, usable && selected.Count > 0);
+        SetModToolbarButton(BatchEnableBtn, usable && selected.Count > 0);
+        SetModToolbarButton(BatchDisableBtn, usable && selected.Count > 0);
+        SetModToolbarButton(RefreshModsBtn, usable);
+        SetModToolbarButton(EmbeddedModsBtn, usable);
+        UpdateModToolbarOverflow();
+    }
+
+    /// <summary>模组工具条只保留当前可用的按钮：禁用的直接隐藏。</summary>
+    private static void SetModToolbarButton(Button button, bool enabled)
+    {
+        button.IsEnabled = enabled;
+        button.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>可显示的按钮超过 5 个时只露出前 5 个，其余按住 Shift + 滚轮左右查看。</summary>
+    private void UpdateModToolbarOverflow()
+    {
+        if (ModToolbarPanel == null || ModToolbarScroll == null || ModToolbarHost == null) return;
+        var visible = ModToolbarPanel.Children.OfType<Button>()
+            .Count(b => b.Visibility == Visibility.Visible);
+
+        if (visible > ModToolbarVisibleLimit)
+        {
+            ModToolbarHost.Width = ModToolbarViewportWidth;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                ModToolbarScroll.UpdateLayout();
+                ModToolbarScroll.ScrollToHorizontalOffset(0);
+                UpdateModToolbarEllipsis();
+            }), DispatcherPriority.Loaded);
+        }
+        else
+        {
+            ModToolbarHost.Width = double.NaN;
+            ModToolbarMoreLeft.Visibility = Visibility.Collapsed;
+            ModToolbarMoreRight.Visibility = Visibility.Collapsed;
+            Dispatcher.BeginInvoke(new Action(() => ModToolbarScroll.ScrollToHorizontalOffset(0)),
+                DispatcherPriority.Loaded);
+        }
+    }
+
+    private void ModToolbarScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.HorizontalChange == 0 && e.ExtentWidthChange == 0 && e.ViewportWidthChange == 0) return;
+        UpdateModToolbarEllipsis();
+    }
+
+    private bool _updatingToolbarEllipsis;
+
+    /// <summary>左 / 右还有没露出来的按钮时，在对应侧显示灰色「...」。</summary>
+    private void UpdateModToolbarEllipsis()
+    {
+        if (_updatingToolbarEllipsis || ModToolbarPanel == null
+            || ModToolbarMoreLeft == null || ModToolbarMoreRight == null) return;
+
+        var overflow = ModToolbarPanel.Children.OfType<Button>()
+            .Count(b => b.Visibility == Visibility.Visible) > ModToolbarVisibleLimit;
+        if (!overflow)
+        {
+            ModToolbarMoreLeft.Visibility = Visibility.Collapsed;
+            ModToolbarMoreRight.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _updatingToolbarEllipsis = true;
+        try
+        {
+            var offset = ModToolbarScroll.HorizontalOffset;
+            var extent = ModToolbarScroll.ExtentWidth;
+            ModToolbarMoreLeft.Visibility = offset > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            ModToolbarMoreRight.Visibility = offset < extent - ModToolbarViewportWidth - 0.5
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        finally
+        {
+            _updatingToolbarEllipsis = false;
+        }
+    }
+
+    private const double ModToolbarButtonWidth = 52;
+    private const double ModToolbarButtonGap = 6;
+    private const int ModToolbarVisibleLimit = 5;
+    private const double ModToolbarViewportWidth = ModToolbarVisibleLimit * ModToolbarButtonWidth
+                                                   + (ModToolbarVisibleLimit - 1) * ModToolbarButtonGap;
+
+    private bool _moreActionsOpen;
+
+    /// <summary>展开 / 收起「其余操作」面板，图标箭头随之朝下 / 朝上。</summary>
+    private void MoreActions_Click(object sender, RoutedEventArgs e)
+    {
+        _moreActionsOpen = MoreActionsHost.Visibility != Visibility.Visible;
+        MoreActionsArrow.Text = _moreActionsOpen ? "\uE70E" : "\uE70D";
+
+        if (!UiAnimations.Active)
+        {
+            MoreActionsHost.BeginAnimation(HeightProperty, null);
+            MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty, null);
+            MoreActionsHost.Height = double.NaN;
+            MoreActionsPanel.Height = double.NaN;
+            MoreActionsPanel.Opacity = 1;
+            MoreActionsHost.Visibility = _moreActionsOpen ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        if (_moreActionsOpen) ShowMoreActionsPanel();
+        else HideMoreActionsPanel();
+    }
+
+    /// <summary>高度与透明度一起动画，下方模组区跟随面板一起升降。</summary>
+    private void ShowMoreActionsPanel()
+    {
+        MoreActionsHost.BeginAnimation(HeightProperty, null);
+        MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty, null);
+        MoreActionsHost.Height = double.NaN;
+        MoreActionsPanel.Height = double.NaN;
+        MoreActionsHost.Visibility = Visibility.Visible;
+        MoreActionsHost.UpdateLayout();
+
+        var panelHeight = MoreActionsPanel.ActualHeight;
+        var target = MoreActionsHost.ActualHeight;
+        MoreActionsPanel.Height = panelHeight;
+        MoreActionsHost.Height = 0;
+        MoreActionsPanel.Opacity = 0;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(160);
+        var grow = new DoubleAnimation(0, target, duration) { EasingFunction = ease };
+        grow.Completed += (_, _) =>
+        {
+            MoreActionsHost.BeginAnimation(HeightProperty, null);
+            MoreActionsHost.Height = double.NaN;
+            MoreActionsPanel.Height = double.NaN;
+        };
+        MoreActionsHost.BeginAnimation(HeightProperty, grow);
+        MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+    }
+
+    private void HideMoreActionsPanel()
+    {
+        MoreActionsHost.BeginAnimation(HeightProperty, null);
+        MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty, null);
+
+        var panelHeight = MoreActionsPanel.ActualHeight;
+        var from = MoreActionsHost.ActualHeight;
+        MoreActionsPanel.Height = panelHeight;
+        MoreActionsHost.Height = from;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(160);
+        var shrink = new DoubleAnimation(from, 0, duration) { EasingFunction = ease };
+        shrink.Completed += (_, _) =>
+        {
+            if (_moreActionsOpen) return;
+            MoreActionsHost.BeginAnimation(HeightProperty, null);
+            MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty, null);
+            MoreActionsHost.Height = double.NaN;
+            MoreActionsPanel.Height = double.NaN;
+            MoreActionsHost.Visibility = Visibility.Collapsed;
+            MoreActionsPanel.Opacity = 1;
+        };
+        MoreActionsHost.BeginAnimation(HeightProperty, shrink);
+        MoreActionsPanel.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(1, 0, duration) { EasingFunction = ease });
     }
 
     private void UpdateModCount()
@@ -798,7 +966,6 @@ public partial class MainWindow : Window
         ExportBtn.IsEnabled = version != null;
         CheckBtn.IsEnabled = version != null && !version.IsFileMode;
         DeleteBtn.IsEnabled = version != null && !version.IsFileMode;
-        RefreshModsBtn.IsEnabled = version != null && !version.IsFileMode;
         ConflictBtn.IsEnabled = version != null && !version.IsFileMode;
         UpdateModButtons();
         UpdateProblemButton();
@@ -816,6 +983,7 @@ public partial class MainWindow : Window
             BadgeMode.Text = _selected.Info.IsFileMode ? "file:// 共享" : "127.0.0.1:" + _selected.Info.Port;
         }
         UpdateButtons();
+        _ = NeoRefreshStatusAsync(_selected?.Info);
         // 启动/停止后三角颜色跟着变（蓝 ↔ 绿），等布局完成再定位
         Dispatcher.BeginInvoke(new Action(() => UpdateVersionIndicator(true)), DispatcherPriority.Loaded);
     }

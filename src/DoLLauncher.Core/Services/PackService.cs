@@ -45,7 +45,8 @@ public static class PackService
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static void Export(VersionInfo version, bool includeGame, string outputPath, string note, Action<string> log)
+    public static void Export(VersionInfo version, bool includeGame, string outputPath, string note, Action<string> log,
+        Action<double>? progress = null)
     {
         ModService.Apply(version.FullPath);
         var mods = ModService.Load(version.FullPath);
@@ -70,6 +71,7 @@ public static class PackService
             {
                 WriteText(zip, "manifest.json", JsonSerializer.Serialize(manifest, JsonOpts));
 
+                var gameFiles = new List<string>();
                 if (includeGame)
                 {
                     var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -85,17 +87,29 @@ public static class PackService
                         if (rel.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)) continue;
                         if (skip.Contains(rel)) continue;
                         if (rel.StartsWith("data/idb-snapshots/", StringComparison.OrdinalIgnoreCase)) continue;
-                        AddFile(zip, "game/" + rel, file);
+                        gameFiles.Add(rel);
                     }
-                    log("已写入游戏本体与版本文件。");
                 }
+
+                var total = gameFiles.Count + mods.Count;
+                var done = 0;
+                progress?.Invoke(0);
+                foreach (var rel in gameFiles)
+                {
+                    AddFile(zip, "game/" + rel,
+                        Path.Combine(version.FullPath, rel.Replace('/', Path.DirectorySeparatorChar)));
+                    if (total > 0) progress?.Invoke(++done / (double)total);
+                }
+                if (includeGame) log("已写入游戏本体与版本文件。");
 
                 foreach (var mod in mods)
                 {
                     AddFile(zip, "mods/" + mod.FileName, mod.FilePath);
+                    if (total > 0) progress?.Invoke(++done / (double)total);
                 }
                 log($"已写入 {mods.Count} 个模组。");
             }
+            progress?.Invoke(1);
 
             if (File.Exists(outputPath)) File.Delete(outputPath);
             File.Move(temp, outputPath);
@@ -176,7 +190,7 @@ public static class PackService
     }
 
     public static ImportResult Import(string packPath, PackInspection inspection,
-        string? targetVersionDir, Action<string> log)
+        string? targetVersionDir, Action<string> log, WorkProgress? progress = null)
     {
         if (inspection.IsUnknown)
             throw new InvalidOperationException("这个包不是可识别的版本包或模组包。");
@@ -225,11 +239,16 @@ public static class PackService
             {
                 var destFull = Path.GetFullPath(dest).TrimEnd(Path.DirectorySeparatorChar);
 
+                var entryList = zip.Entries
+                    .Where(e => !e.FullName.EndsWith('/'))
+                    .ToList();
+                progress?.Stage("正在解压", entryList.Count, 0, 0.86);
+
                 var extracted = 0;
-                foreach (var entry in zip.Entries)
+                foreach (var entry in entryList)
                 {
+                    progress?.Advance();
                     var name = entry.FullName.Replace('\\', '/');
-                    if (name.EndsWith('/')) continue;
                     if (name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
 
                     string rel;
@@ -254,7 +273,7 @@ public static class PackService
 
                 log($"解压完成：{extracted} 个文件");
 
-                FlattenSingleFolder(dest, log);
+                FlattenSingleFolder(dest, log, progress);
                 if (VersionService.FindHtml(dest) == null)
                 {
                     var nestedHtml = Directory.GetFiles(dest, "*.html", SearchOption.AllDirectories).Length > 0;
@@ -266,12 +285,13 @@ public static class PackService
             else
             {
                 // 模组包不再直接解压到版本目录：先校验形态，再经隐藏临时目录逐个校验后写入 mods
-                var packResult = ModService.ImportPack(dest, packPath, zip, inspection.ModPack, log);
+                var packResult = ModService.ImportPack(dest, packPath, zip, inspection.ModPack, log, progress);
                 importedMods = packResult.Imported;
                 failedMods.AddRange(packResult.Failed);
             }
 
             // 套用包内记录的模组顺序与启停状态
+            progress?.Stage("正在写入配置", 0, 0.94, 0.06);
             var mods = ModService.Load(dest);
             if (manifest is { Mods.Count: > 0 })
             {
@@ -314,7 +334,7 @@ public static class PackService
         }
     }
 
-    private static void FlattenSingleFolder(string dest, Action<string> log)
+    private static void FlattenSingleFolder(string dest, Action<string> log, WorkProgress? progress = null)
     {
         if (VersionService.FindHtml(dest) != null) return;
 
@@ -325,13 +345,21 @@ public static class PackService
         if (inner == null) return;
 
         log("包内多套了一层目录，正在自动上移…");
-        foreach (var item in Directory.GetFileSystemEntries(subDirs[0]))
+        var items = Directory.GetFileSystemEntries(subDirs[0]);
+        progress?.Stage("正在整理目录", items.Length, 0.86, 0.08);
+        foreach (var item in items)
         {
+            progress?.Advance();
             var name = Path.GetFileName(item);
             var target = Path.Combine(dest, name);
             if (File.Exists(item))
             {
                 File.Move(item, target, overwrite: true);
+            }
+            else if (!Directory.Exists(target))
+            {
+                // 同一卷内只做目录改名，避免上万个文件逐个复制（Android 上要几分钟）
+                Directory.Move(item, target);
             }
             else
             {

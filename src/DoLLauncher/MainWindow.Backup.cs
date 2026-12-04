@@ -113,6 +113,7 @@ public partial class MainWindow
             GameLogOverflowBox.SelectedIndex =
                 string.Equals(cfg.General.GameLogOverflow, "stop", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             LogVerbosityBox.SelectedIndex = LogService.IsDetailed(cfg.General.LogVerbosity) ? 1 : 0;
+            ShowLogBallCheck.IsChecked = cfg.General.ShowGameLogBall;
 
             LogQueueSlider.Value = Math.Clamp(cfg.General.LogQueueKb, 1, 64);
             LogFlushSlider.Value = Math.Clamp(cfg.General.LogFlushMs, 200, 5000);
@@ -233,6 +234,27 @@ public partial class MainWindow
         catch (Exception ex)
         {
             LogService.Error("保存日志详细度失败", ex);
+        }
+    }
+
+    /// <summary>游戏页面是否显示日志悬浮球；日志采集与上报本身不受影响。</summary>
+    private void ShowLogBall_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingBackupSettings || !ShowLogBallCheck.IsLoaded) return;
+        try
+        {
+            var cfg = AppConfig.Load();
+            var on = ShowLogBallCheck.IsChecked == true;
+            if (cfg.General.ShowGameLogBall == on) return;
+            cfg.General.ShowGameLogBall = on;
+            AppConfig.Save(cfg);
+            Log(on
+                ? "设置：游戏页面显示日志悬浮球（重新打开游戏页面后生效）"
+                : "设置：游戏页面不再显示日志悬浮球，日志仍会采集（重新打开游戏页面后生效）");
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("保存悬浮球设置失败", ex);
         }
     }
 

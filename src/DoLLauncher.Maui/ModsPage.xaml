@@ -146,8 +146,13 @@
 
         <Grid x:Name="BusyOverlay" Grid.Row="0" Grid.RowSpan="3" IsVisible="False"
               BackgroundColor="#80000000">
-            <ActivityIndicator IsRunning="True" Color="White"
-                               VerticalOptions="Center" HorizontalOptions="Center" />
+            <VerticalStackLayout Spacing="10" VerticalOptions="Center" HorizontalOptions="Center">
+                <ActivityIndicator IsRunning="True" Color="White" HorizontalOptions="Center" />
+                <Label Text="处理中…" FontSize="12" TextColor="White"
+                       HorizontalTextAlignment="Center" />
+                <Label x:Name="BusyDetail" IsVisible="False" FontSize="11" TextColor="#D0D0D0"
+                       HorizontalTextAlignment="Center" Padding="24,0" />
+            </VerticalStackLayout>
         </Grid>
 
     </Grid>

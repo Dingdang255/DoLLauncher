@@ -105,6 +105,7 @@ public static class DiagnosticService
                 AddFileIfExists(zip, "launcher-versions.json", Paths.ConfigFile);
                 AddFileIfExists(zip, "mods-state.json", Path.Combine(version.FullPath, "mods-state.json"));
                 AddFileIfExists(zip, "modList.json", Path.Combine(version.FullPath, "modList.json"));
+                AddFileIfExists(zip, Neo.NeoTableStore.ManifestFileName, Neo.NeoManifestStore.PathFor(version.FullPath));
                 AddFileIfExists(zip, "lyra-mod-cache.json", Path.Combine(version.FullPath, "data", "lyra-mod-cache.json"));
                 AddSlotSaves(zip, version.FullPath);
                 AddFileIfExists(zip, "saves/idb-mirror.json", Path.Combine(version.FullPath, "data", "idb-mirror.json"));
@@ -173,6 +174,14 @@ public static class DiagnosticService
         sb.AppendLine($"显示名：{version.DisplayName}");
         sb.AppendLine($"游戏版本：{version.GameVersion ?? "未知"}");
         sb.AppendLine($"模式：{version.Mode}，端口：{version.Port}");
+
+        var neo = Neo.NeoManifestStore.Load(version.FullPath);
+        if (neo != null)
+        {
+            sb.AppendLine($"ModLoader Neo：{neo.Loader.Version.Neo}（内部 {neo.Loader.Version.Internal}）");
+            sb.AppendLine($"注入清单：{Neo.NeoTableStore.ManifestFileName}" +
+                          $"（表 {neo.VersionSpec.File}，验证={neo.VersionSpec.Verified}，启动体={neo.Engine.Mode}/{neo.Engine.Pattern}）");
+        }
 
         try
         {

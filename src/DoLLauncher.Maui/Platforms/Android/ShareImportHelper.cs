@@ -76,15 +76,21 @@ internal static class ShareImportHelper
     }
 
     /// <summary>主界面「导入版本」：把选择器返回的文件交给同一套导入流程。</summary>
-    public static async Task<int> ImportPickedAsync(Page page, IReadOnlyList<FileResult> files)
+    public static async Task<int> ImportPickedAsync(Page page, IReadOnlyList<FileResult> files,
+        Action<string, double>? progress = null)
     {
+        var tracker = new WorkProgress();
+        using var watcher = progress == null ? null : new Controls.ProgressWatcher(tracker.Snapshot, progress);
+
         var packs = new List<PendingPack>();
         try
         {
+            tracker.Stage("正在读取文件", files.Count, 0, 0.05);
             foreach (var file in files)
             {
                 var name = string.IsNullOrWhiteSpace(file.FileName) ? "pack.zip" : file.FileName;
                 var path = await CopyPickedAsync(file, name);
+                tracker.Advance();
                 packs.Add(new PendingPack(path, name));
             }
         }
@@ -97,10 +103,11 @@ internal static class ShareImportHelper
         }
 
         if (packs.Count == 0) return 0;
-        return await RunImportAsync(page, packs);
+        return await RunImportAsync(page, packs, tracker);
     }
 
-    private static async Task<int> RunImportAsync(Page owner, List<PendingPack> packs)
+    private static async Task<int> RunImportAsync(Page owner, List<PendingPack> packs,
+        WorkProgress? tracker = null)
     {
         var imported = 0;
         var skipped = new List<string>();
@@ -147,7 +154,7 @@ internal static class ShareImportHelper
 
                         var packPath = pack.Path;
                         var result = await Task.Run(() => PackService.Import(packPath, inspection, target.FullPath,
-                            msg => LogService.Append("[分享导入] " + msg)));
+                            msg => LogService.Append("[分享导入] " + msg), tracker));
                         LogService.Append($"[分享导入] {pack.Name} → {target.DisplayName}：成功 {result.ModCount} 个");
                         imported++;
                         if (result.FailedMods.Count > 0)
@@ -157,7 +164,7 @@ internal static class ShareImportHelper
 
                     var gamePack = pack.Path;
                     var info = await Task.Run(() => PackService.Import(gamePack, inspection, null,
-                        msg => LogService.Append("[分享导入] " + msg)));
+                        msg => LogService.Append("[分享导入] " + msg), tracker));
                     LogService.Append($"[分享导入] 完成：{info.NewVersionFolder}");
                     imported++;
                     if (info.NewVersionFolder != null)

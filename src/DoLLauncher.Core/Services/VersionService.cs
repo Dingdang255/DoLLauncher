@@ -132,10 +132,15 @@ public static class VersionService
     /// 真正的递归删除交给后台线程，避免几百 MB 的小文件删除把界面卡住。
     /// 改名失败（被占用 / 跨卷）时退回后台直接删除。
     /// </summary>
-    public static void DeleteVersionDirectory(string folderPath, Action<string>? log = null)
+    public static void DeleteVersionDirectory(string folderPath, Action<string>? log = null,
+        WorkProgress? progress = null)
     {
         var parent = Path.GetDirectoryName(folderPath);
-        if (string.IsNullOrEmpty(parent) || !Directory.Exists(folderPath)) return;
+        if (string.IsNullOrEmpty(parent) || !Directory.Exists(folderPath))
+        {
+            progress?.Report(1, "正在删除版本文件");
+            return;
+        }
 
         var trash = Path.Combine(parent, $".trash-{DateTime.Now:HHmmss}-{Path.GetFileName(folderPath)}");
         try
@@ -144,12 +149,53 @@ public static class VersionService
         }
         catch (Exception ex)
         {
-            log?.Invoke($"目录改名失败，改为后台直接删除：{ex.Message}");
-            Task.Run(() => TryDeleteTree(folderPath, log));
+            log?.Invoke($"目录改名失败，改为直接删除：{ex.Message}");
+            if (progress == null) Task.Run(() => TryDeleteTree(folderPath, log));
+            else DeleteTreeWithProgress(folderPath, log, progress);
             return;
         }
 
-        Task.Run(() => TryDeleteTree(trash, log));
+        if (progress == null) Task.Run(() => TryDeleteTree(trash, log));
+        else DeleteTreeWithProgress(trash, log, progress);
+    }
+
+    /// <summary>逐文件删除并回报进度；Android 上删除上万个文件很慢，需要可见进度。</summary>
+    private static void DeleteTreeWithProgress(string path, Action<string>? log, WorkProgress progress)
+    {
+        var files = new List<string>();
+        try
+        {
+            files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList();
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"枚举待删除文件失败：{ex.Message}");
+        }
+
+        progress.Stage("正在删除版本文件", files.Count, 0, 0.95);
+        foreach (var file in files)
+        {
+            progress.Advance();
+            try
+            {
+                File.Delete(file);
+            }
+            catch
+            {
+                // 单个文件删不掉不影响整体流程，最后统一清理。
+            }
+        }
+
+        progress.Report(0.97, "正在清理版本目录");
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"清理目录失败（下次启动会重试）：{ex.Message}");
+        }
+        progress.Report(1, "正在清理版本目录");
     }
 
     private static void TryDeleteTree(string path, Action<string>? log)

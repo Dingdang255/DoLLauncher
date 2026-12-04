@@ -37,6 +37,37 @@ public partial class DiagnosticsPage : ContentView
         _preferredFolder = version.Folder;
         HeaderLabel.Text = version.DisplayName;
         ModePicker.SelectedIndex = 0;
+        LoadBallSetting();
+    }
+
+    // ---------- 游戏内悬浮球开关 ----------
+
+    private bool _fillingBall;
+
+    private void LoadBallSetting()
+    {
+        _fillingBall = true;
+        try { ShowBallSwitch.IsToggled = AppConfig.Load().General.ShowGameLogBall; }
+        finally { _fillingBall = false; }
+    }
+
+    private void OnShowBallToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_fillingBall) return;
+        try
+        {
+            var cfg = AppConfig.Load();
+            if (cfg.General.ShowGameLogBall == e.Value) return;
+            cfg.General.ShowGameLogBall = e.Value;
+            AppConfig.Save(cfg);
+            LogService.Append(e.Value
+                ? "设置：游戏页面显示日志悬浮球（重新进入游戏后生效）"
+                : "设置：游戏页面不再显示日志悬浮球，日志仍会采集（重新进入游戏后生效）");
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("保存悬浮球设置失败", ex);
+        }
     }
 
     /// <summary>主界面切换到本面板时调用。</summary>
@@ -369,7 +400,7 @@ public partial class DiagnosticsPage : ContentView
     {
         if (_exporting) return;
         _exporting = true;
-        SetBusy(true, "正在导出诊断包…");
+        SetBusy(true, "正在导出诊断包…", "正在收集系统信息、检查报告与游戏日志");
         try
         {
             var dir = Path.Combine(FileSystem.CacheDirectory, "diagnostics");
@@ -423,7 +454,7 @@ public partial class DiagnosticsPage : ContentView
         }
         if (_analyzing) return;
         _analyzing = true;
-        SetBusy(true, "正在分析最近日志…");
+        SetBusy(true, "正在分析最近日志…", "正在分析最近的游戏日志");
         AnalysisPanel.IsVisible = true;
         AnalysisView.Text = "正在分析最近日志…";
         try
@@ -444,10 +475,11 @@ public partial class DiagnosticsPage : ContentView
         }
     }
 
-    private void SetBusy(bool busy, string message = "处理中…")
+    private void SetBusy(bool busy, string message = "处理中…", string? detail = null, double? percent = null)
     {
         BusyLabel.Text = message;
         BusyOverlay.IsVisible = busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         ExportButton.IsEnabled = !busy;
         AnalyzeButton.IsEnabled = !busy;
     }

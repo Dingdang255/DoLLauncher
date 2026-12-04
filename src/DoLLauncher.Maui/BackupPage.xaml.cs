@@ -442,7 +442,7 @@ public partial class BackupPage : ContentView
                       "快照保存在启动器的 backups 目录。";
         if (!await PlatformServices.Dialogs.ConfirmAsync(message, "创建快照", "创建")) return;
 
-        SetBusy(true);
+        SetBusy(true, "正在打包快照", 0);
         try
         {
             LogService.Append("[快照] 正在创建…");
@@ -452,7 +452,8 @@ public partial class BackupPage : ContentView
                 if (string.IsNullOrWhiteSpace(note))
                 {
                     return BackupService.CreateSnapshot(version, includeGame,
-                        msg => LogService.Append("[快照] " + msg));
+                        msg => LogService.Append("[快照] " + msg),
+                        progress: p => BusyDetailText("正在写入快照文件", p));
                 }
 
                 var dir = BackupService.VersionDir(version.Folder);
@@ -460,7 +461,8 @@ public partial class BackupPage : ContentView
                 var file = Path.Combine(dir,
                     "snapshot-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".dolpack");
                 PackService.Export(version, includeGame, file, note,
-                    msg => LogService.Append("[快照] " + msg));
+                    msg => LogService.Append("[快照] " + msg),
+                    p => BusyDetailText("正在写入快照文件", p));
                 return file;
             });
 
@@ -618,14 +620,17 @@ public partial class BackupPage : ContentView
         if (!await PlatformServices.Dialogs.ConfirmAsync(message, "还原快照", "还原", danger: true))
             return;
 
-        SetBusy(true);
+        var tracker = new WorkProgress();
+        using var watcher = new Controls.ProgressWatcher(tracker.Snapshot,
+            (text, percent) => BusyDetailText(text, percent));
+        SetBusy(true, "正在还原快照", 0);
         try
         {
             LogService.Append("正在还原快照：" + entry.FileName);
             var targetPath = hasGame ? null : version.FullPath;
             var result = await Task.Run(() => PackService.Import(
                 entry.FullPath, inspection, targetPath,
-                msg => LogService.Append("[还原快照] " + msg)));
+                msg => LogService.Append("[还原快照] " + msg), tracker));
             await ReloadAsync();
 
             if (result.NewVersionFolder != null)
@@ -765,11 +770,17 @@ public partial class BackupPage : ContentView
         SaveBackupSettings();
     }
 
-    private void SetBusy(bool busy)
+    private void SetBusy(bool busy, string? detail = null, double? percent = null)
     {
         _busy = busy;
         BusyOverlay.IsVisible = busy;
         Refresher.IsEnabled = !busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         UpdateActionsEnabled();
     }
+
+    /// <summary>从后台线程更新遮罩上的进度文案。</summary>
+    private void BusyDetailText(string text, double? percent = null) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+            Controls.BusyUi.ShowDetail(BusyDetail, BusyOverlay.IsVisible, text, percent));
 }

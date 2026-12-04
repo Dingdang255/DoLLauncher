@@ -39,6 +39,7 @@ public partial class DataIndexSettingsPage : ContentPage
             PrefetchPicker.SelectedIndex =
                 SettingsStore.IndexOf(PrefetchValues, _config.General.Prefetch, 0);
             WriteMetaSwitch.IsToggled = _config.General.WriteModMetadata;
+            NeoIsolateSwitch.IsToggled = _config.General.NeoIsolateStorage;
         }
         finally
         {
@@ -73,5 +74,14 @@ public partial class DataIndexSettingsPage : ContentPage
 
         _config.General.WriteModMetadata = e.Value;
         await SettingsStore.SaveAsync(_config, "补全信息写回模组包 = " + (e.Value ? "开" : "关"));
+    }
+
+    private async void OnNeoIsolateToggled(object? sender, ToggledEventArgs e)
+    {
+        if (_loading) return;
+        if (_config.General.NeoIsolateStorage == e.Value) return;
+
+        _config.General.NeoIsolateStorage = e.Value;
+        await SettingsStore.SaveAsync(_config, "注入 ModLoader 时隔离 Mod 存储 = " + (e.Value ? "开" : "关"));
     }
 }

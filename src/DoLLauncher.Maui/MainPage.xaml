@@ -47,10 +47,10 @@
                                         Text="下载中心" Variant="plain" Tapped="OnDownloadNavClicked" />
                     <ctl:IconActionView x:Name="NavBackup" Glyph="{x:Static local:IconGlyph.Archive}"
                                         Text="备份" Variant="plain" Tapped="OnBackupNavClicked" />
-                    <ctl:IconActionView x:Name="NavStory" Glyph="{x:Static local:IconGlyph.Book}"
-                                        Text="剧情" Variant="plain" Tapped="OnStoryNavClicked" />
                     <ctl:IconActionView x:Name="NavDiagnostics" Glyph="{x:Static local:IconGlyph.Bug}"
                                         Text="诊断" Variant="plain" Tapped="OnDiagnosticNavClicked" />
+                    <ctl:IconActionView x:Name="NavStory" Glyph="{x:Static local:IconGlyph.Book}"
+                                        Text="剧情" Variant="plain" Tapped="OnStoryNavClicked" />
                 </VerticalStackLayout>
 
                 <!-- 美化包声明式组件的固定插槽（默认空，不影响原有布局） -->
@@ -161,6 +161,8 @@
                 <ActivityIndicator IsRunning="True" Color="White" HorizontalOptions="Center" />
                 <Label x:Name="BusyLabel" Text="正在导入…" FontSize="12" TextColor="White"
                        HorizontalTextAlignment="Center" />
+                <Label x:Name="BusyDetail" IsVisible="False" FontSize="11" TextColor="#D0D0D0"
+                       HorizontalTextAlignment="Center" Padding="24,0" />
             </VerticalStackLayout>
         </Grid>
 

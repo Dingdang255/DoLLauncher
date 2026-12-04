@@ -176,6 +176,22 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!-- 游戏内悬浮球 -->
+                <Border Padding="14" StrokeThickness="0" StrokeShape="RoundRectangle 12"
+                        BackgroundColor="{AppThemeBinding Light=#F2F2F2, Dark=#2A2A2A}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="游戏内悬浮球" FontSize="15" FontAttributes="Bold" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <Label Text="在游戏页面显示日志悬浮球" FontSize="13" VerticalOptions="Center" />
+                            <Switch x:Name="ShowBallSwitch" Grid.Column="1" VerticalOptions="Center"
+                                    Toggled="OnShowBallToggled" />
+                        </Grid>
+                        <Label FontSize="11" LineBreakMode="WordWrap"
+                               Text="关闭后游戏页面不再显示悬浮球入口，日志仍会照常采集，诊断与日志分析不受影响；重新进入游戏后生效。"
+                               TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+                    </VerticalStackLayout>
+                </Border>
+
                 <Label FontSize="11" HorizontalTextAlignment="Center"
                        Text="日志只显示末尾内容，长行与超长日志会被截断。"
                        TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
@@ -189,6 +205,8 @@
                 <ActivityIndicator IsRunning="True" Color="White" HorizontalOptions="Center" />
                 <Label x:Name="BusyLabel" Text="处理中…" FontSize="12" TextColor="White"
                        HorizontalTextAlignment="Center" />
+                <Label x:Name="BusyDetail" IsVisible="False" FontSize="11" TextColor="#D0D0D0"
+                       HorizontalTextAlignment="Center" Padding="24,0" />
             </VerticalStackLayout>
         </Grid>
 

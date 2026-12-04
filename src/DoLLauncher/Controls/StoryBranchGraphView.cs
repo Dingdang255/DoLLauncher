@@ -121,6 +121,20 @@ public sealed class StoryBranchGraphView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>取节点在画布中的锚点（缩进 x、行中心 y），供外部做像素级滚动定位。</summary>
+    public bool TryGetNodeAnchor(string nodeId, out double x, out double y)
+    {
+        if (_byId.TryGetValue(nodeId, out var row))
+        {
+            x = row.X;
+            y = row.Y;
+            return true;
+        }
+        x = 0;
+        y = 0;
+        return false;
+    }
+
     private void Rebuild()
     {
         _rows.Clear();
@@ -189,17 +203,24 @@ public sealed class StoryBranchGraphView : FrameworkElement
         var max = 0.0;
         foreach (var row in _rows)
         {
-            var title = MakeText(BuildTitle(row.Node), 12, Brushes.Black, dpi, MaxTitleWidth);
-            var right = row.X + BadgeWidth + BadgeGap + title.WidthIncludingTrailingWhitespace;
-            var suffix = BuildSuffix(row.Node);
-            if (suffix.Length > 0)
-            {
-                var suffixText = MakeText(suffix, 11, Brushes.Black, dpi, MaxTitleWidth);
-                right += 8 + suffixText.WidthIncludingTrailingWhitespace;
-            }
+            var right = RowRight(row, dpi);
             if (right > max) max = right;
         }
         return max;
+    }
+
+    /// <summary>单行内容的右边界（缩进 + 徽标 + 标题 + 结果段落）。</summary>
+    private static double RowRight(Row row, double dpi)
+    {
+        var title = MakeText(BuildTitle(row.Node), 12, Brushes.Black, dpi, MaxTitleWidth);
+        var right = row.X + BadgeWidth + BadgeGap + title.WidthIncludingTrailingWhitespace;
+        var suffix = BuildSuffix(row.Node);
+        if (suffix.Length > 0)
+        {
+            var suffixText = MakeText(suffix, 11, Brushes.Black, dpi, MaxTitleWidth);
+            right += 8 + suffixText.WidthIncludingTrailingWhitespace;
+        }
+        return right;
     }
 
     /// <inheritdoc />
@@ -254,11 +275,13 @@ public sealed class StoryBranchGraphView : FrameworkElement
         }
         var contentRight = laneStart + 2;
 
-        // 选中行底色
+        // 选中行底色：从状态标签左侧起，到该行内容右边界为止
         foreach (var row in _rows)
         {
             if (row.Node.Id != _selectedId) continue;
-            var rect = new Rect(4, row.Y - RowHeight / 2 + 1, Math.Max(10, contentRight - 6), RowHeight - 2);
+            var left = Math.Max(2, row.X - 6);
+            var right = Math.Min(contentRight, RowRight(row, dpi) + 10);
+            var rect = new Rect(left, row.Y - RowHeight / 2 + 1, Math.Max(10, right - left), RowHeight - 2);
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(34, 255, 255, 255)),
                 new Pen(accentBrush, 1), rect, 5, 5);
             break;
@@ -275,7 +298,7 @@ public sealed class StoryBranchGraphView : FrameworkElement
             dc.DrawLine(guidePen, new Point(x, row.Y), new Point(row.X - 3, row.Y));
         }
 
-        // 汇入箭头：同一目标的多个来源共用一条竖线，只在目标行画一个箭头
+        // 汇入箭头：同一目标的多个来源共用一条竖线，横线段各自从本行内容右边界出发
         for (var lane = 0; lane < _laneTargets.Count; lane++)
         {
             var target = _laneTargets[lane];
@@ -292,19 +315,21 @@ public sealed class StoryBranchGraphView : FrameworkElement
                 if (!string.Equals(row.Node.MergedInto, target, StringComparison.Ordinal)) continue;
                 top = Math.Min(top, row.Y);
                 bottom = Math.Max(bottom, row.Y);
-                dc.DrawLine(pen, new Point(contentRight, row.Y), new Point(laneX, row.Y));
+                var from = RowRight(row, dpi) + 6;
+                dc.DrawLine(pen, new Point(from, row.Y), new Point(laneX, row.Y));
             }
 
+            var to = RowRight(targetRow, dpi) + 6;
             dc.DrawLine(pen, new Point(laneX, top), new Point(laneX, bottom));
-            dc.DrawLine(pen, new Point(laneX, targetRow.Y), new Point(laneStart - 4, targetRow.Y));
+            dc.DrawLine(pen, new Point(laneX, targetRow.Y), new Point(to + 7, targetRow.Y));
 
-            // 指向目标节点的箭头
+            // 指向目标节点的箭头：终点跟随该行内容右边界，起点与终点 x 可以不同
             var arrow = new StreamGeometry();
             using (var ctx = arrow.Open())
             {
-                ctx.BeginFigure(new Point(laneStart - 6, targetRow.Y), true, true);
-                ctx.LineTo(new Point(laneStart + 1, targetRow.Y - 4), true, false);
-                ctx.LineTo(new Point(laneStart + 1, targetRow.Y + 4), true, false);
+                ctx.BeginFigure(new Point(to, targetRow.Y), true, true);
+                ctx.LineTo(new Point(to + 7, targetRow.Y - 4), true, false);
+                ctx.LineTo(new Point(to + 7, targetRow.Y + 4), true, false);
             }
             arrow.Freeze();
             dc.DrawGeometry(brush, null, arrow);

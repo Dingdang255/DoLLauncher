@@ -36,6 +36,7 @@ public partial class MainWindow
         {
             var cfg = AppConfig.Load();
             WriteModMetaCheck.IsChecked = cfg.General.WriteModMetadata;
+            NeoIsolateCheck.IsChecked = cfg.General.NeoIsolateStorage;
 
             // 旧值 modFirst / gameFirst 迁移到「自定义」并给出对应的初始顺序
             var prefetch = cfg.General.Prefetch;
@@ -313,6 +314,22 @@ public partial class MainWindow
             cfg.General.WriteModMetadata = WriteModMetaCheck.IsChecked == true;
             AppConfig.Save(cfg);
             Log("设置：补全信息写回模组包 = " + (cfg.General.WriteModMetadata ? "开" : "关"));
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void NeoIsolate_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loadingGeneralSettings) return;
+        try
+        {
+            var cfg = AppConfig.Load();
+            cfg.General.NeoIsolateStorage = NeoIsolateCheck.IsChecked == true;
+            AppConfig.Save(cfg);
+            Log("设置：注入 ModLoader 时隔离 Mod 存储 = " + (cfg.General.NeoIsolateStorage ? "开" : "关"));
         }
         catch (Exception ex)
         {

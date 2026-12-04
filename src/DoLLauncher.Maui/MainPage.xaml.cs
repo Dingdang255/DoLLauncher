@@ -440,11 +440,11 @@ public partial class MainPage : ContentPage
         }
         if (picked.Count == 0) return;
 
-        SetBusy(true);
+        SetBusy(true, "正在读取文件", 0);
         try
         {
             // 与「分享 / 直接打开 zip」共用同一套导入流程。
-            await ShareImportHelper.ImportPickedAsync(this, picked);
+            await ShareImportHelper.ImportPickedAsync(this, picked, UpdateBusyDetail);
         }
         catch (Exception ex)
         {
@@ -459,11 +459,17 @@ public partial class MainPage : ContentPage
         await ReloadAsync();
     }
 
-    private void SetBusy(bool busy)
+    private void SetBusy(bool busy, string? detail = null, double? percent = null)
     {
         BusyOverlay.IsVisible = busy;
         Refresher.IsEnabled = !busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
     }
+
+    /// <summary>从后台线程更新遮罩上的进度文案。</summary>
+    private void UpdateBusyDetail(string text, double percent) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+            Controls.BusyUi.ShowDetail(BusyDetail, BusyOverlay.IsVisible, text, percent));
 
     // ---------- 美化包轻量脚本入口 ----------
 

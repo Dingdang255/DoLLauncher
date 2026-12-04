@@ -42,6 +42,7 @@ public sealed class StaticServer : ILocalServer
     private static int _gameLogScriptQueue = -1;
     private static int _gameLogScriptFlush = -1;
     private static int _gameLogScriptDetail = -1;
+    private static int _gameLogScriptBall = -1;
     private static readonly object ScriptSync = new();
 
     /// <summary>
@@ -70,22 +71,25 @@ public sealed class StaticServer : ILocalServer
         var queue = Math.Clamp(g.LogQueueKb, 1, 128) * 1024;
         var flushMs = Math.Clamp(g.LogFlushMs, 200, 10000);
         var detail = LogService.IsDetailed(g.LogVerbosity) ? 1 : 0;
+        var showBall = g.ShowGameLogBall ? 1 : 0;
         lock (ScriptSync)
         {
             if (_pageScriptText != null && _gameLogScriptSeconds == seconds &&
                 _gameLogScriptQueue == queue && _gameLogScriptFlush == flushMs &&
-                _gameLogScriptDetail == detail)
+                _gameLogScriptDetail == detail && _gameLogScriptBall == showBall)
                 return _pageScriptText;
 
             _gameLogScriptSeconds = seconds;
             _gameLogScriptQueue = queue;
             _gameLogScriptFlush = flushMs;
             _gameLogScriptDetail = detail;
+            _gameLogScriptBall = showBall;
             var log = GameLogScript
                 .Replace("__HEARTBEAT_MS__", (seconds * 1000).ToString())
                 .Replace("__MAX_QUEUE__", queue.ToString())
                 .Replace("__FLUSH_MS__", flushMs.ToString())
                 .Replace("__DETAIL__", detail == 1 ? "true" : "false")
+                .Replace("__SHOW_BALL__", showBall == 1 ? "true" : "false")
                 .Replace("__RULES__", GameLogRules.RulesJson());
             _pageScriptText = AsciiEscape(IdbBridgeScript + log);
             _pageScriptBytes = Encoding.UTF8.GetBytes(_pageScriptText);
@@ -2132,6 +2136,8 @@ public sealed class StaticServer : ILocalServer
 
     // ---------- live diagnostics: floating ball + log panel ----------
     var RULES = __RULES__;
+    // 设置里关掉悬浮球时不建界面，日志采集与上报照常进行
+    var SHOW_BALL = __SHOW_BALL__;
     var LEVEL_NAMES = ['Information', 'Warning', 'Warning (severe)', 'Error', 'Fatal'];
     var entries = [];
     var worst = 0;
@@ -2192,6 +2198,7 @@ public sealed class StaticServer : ILocalServer
     }
 
     function ensureUi() {
+      if (!SHOW_BALL) return;
       if (uiBuilt) return;
       uiBuilt = true;
       try {

@@ -17,6 +17,12 @@
     <EmbeddedResource Include="credits.json" LogicalName="DoLLauncher.credits.json" />
     <!-- 补丁锚点兼容层：运行期写入版本的 mods 目录，跟随 modList 一起加载 -->
     <EmbeddedResource Include="Assets\compat\patch-anchor.js" LogicalName="DoLLauncher.compat.patch-anchor.js" />
+    <!-- ModLoader Neo 注入资产：MIT，上游 SayakoFurry/ModLoader-Neo，见 Assets/neo/NOTICE.md -->
+    <EmbeddedResource Include="Assets\neo\LICENSE" LogicalName="DoLLauncher.neo.LICENSE" />
+    <EmbeddedResource Include="Assets\neo\NOTICE.md" LogicalName="DoLLauncher.neo.NOTICE.md" />
+    <EmbeddedResource Include="Assets\neo\versions\*.json" LogicalName="DoLLauncher.neo.versions.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\neo\dist\*.js" LogicalName="DoLLauncher.neo.dist.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\neo\packs\*.zip" LogicalName="DoLLauncher.neo.packs.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

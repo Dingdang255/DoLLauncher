@@ -168,9 +168,10 @@ public partial class ModDetailPage : ContentPage
         }
     }
 
-    private void SetBusy(bool busy)
+    private void SetBusy(bool busy, string? detail = null, double? percent = null)
     {
         BusyOverlay.IsVisible = busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         HomepageButton.IsEnabled = !busy;
     }
 }

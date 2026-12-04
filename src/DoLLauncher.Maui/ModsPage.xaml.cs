@@ -830,10 +830,14 @@ public partial class ModsPage : ContentPage
             if (picked.Count == 0) return;
 
             _importing = true;
-            SetBusy(true);
+            var tracker = new WorkProgress();
+            using var watcher = new Controls.ProgressWatcher(tracker.Snapshot,
+                (text, percent) => BusyDetailText(text, percent));
+            SetBusy(true, "正在读取模组包", 0);
 
             var dir = Path.Combine(FileSystem.CacheDirectory, "import-mods");
             Directory.CreateDirectory(dir);
+            tracker.Stage("正在读取模组包", picked.Count, 0, 0.1);
             foreach (var file in picked)
             {
                 var target = UniquePath(dir, string.IsNullOrWhiteSpace(file.FileName) ? "mod.zip" : file.FileName);
@@ -843,10 +847,11 @@ public partial class ModsPage : ContentPage
                     await source.CopyToAsync(dest);
                 }
                 temps.Add(target);
+                tracker.Advance();
             }
 
             var count = await Task.Run(() => ModService.ImportFiles(_version.FullPath, temps,
-                msg => LogService.Append("[模组导入] " + msg)));
+                msg => LogService.Append("[模组导入] " + msg), tracker));
 
             await ReloadAsync();
 
@@ -888,13 +893,19 @@ public partial class ModsPage : ContentPage
         }
     }
 
-    private void SetBusy(bool busy)
+    private void SetBusy(bool busy, string? detail = null, double? percent = null)
     {
         _busy = busy;
         BusyOverlay.IsVisible = busy;
         Refresher.IsEnabled = !busy;
+        Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         UpdateToolbar();
     }
+
+    /// <summary>从后台线程更新遮罩上的进度文案。</summary>
+    private void BusyDetailText(string text, double? percent = null) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+            Controls.BusyUi.ShowDetail(BusyDetail, BusyOverlay.IsVisible, text, percent));
 
     /// <summary>SAF 复制到缓存的同名文件改为加序号，避免覆盖。</summary>
     private static string UniquePath(string dir, string fileName)
