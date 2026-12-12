@@ -434,7 +434,7 @@ DoL 的存档主要保存在浏览器的 IndexedDB / localStorage 中，不是�
 ### Q54. 启动器数据目录在哪？
 
 - **Windows**：`DoLLauncher.exe` 所在目录（含 `versions/` 的根目录）；
-- **Android**：`内部存储/Android/media/com.dol.launcher/DoL/`（不同 ROM 可能显示为 `Android/media/...`，可在「设置 → 版本信息 → 打开根目录」确认）。
+- **Android**：`内部存储/Android/data/com.dol.launcher/files/DoL/`（不同 ROM 可能显示为 `Android/data/...`，可在「设置 → 版本信息 → 打开根目录」确认）。旧版本的 `Android/media/com.dol.launcher/DoL` 会在后台自动迁移，完成后下次启动生效，旧目录随后清理。
 
 典型结构：
 

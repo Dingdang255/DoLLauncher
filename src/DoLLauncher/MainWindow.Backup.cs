@@ -617,7 +617,8 @@ public partial class MainWindow
             var path = BackupService.ExportModsConfig(version);
             Log("已导出模组配置：" + path);
             RefreshBackups();
-            AppDialog.Info("模组顺序与启停已保存：\n" + path, "导出模组配置");
+            ToastService.Show("模组配置已导出", Path.GetFileName(path), ToastTone.Success, null, null,
+                null, new ToastAction { Text = "打开目录", Invoke = () => OpenContainingFolder(path) });
         }
         catch (Exception ex)
         {
@@ -698,7 +699,7 @@ public partial class MainWindow
             {
                 BackupService.QueueSavesRestore(version.Folder, entry.FullPath);
                 Log("已排队还原存档：" + entry.FileName);
-                AppDialog.Info("已加入还原队列：下次启动这个版本时会自动导入存档。", "还原存档");
+                ToastService.Show("已加入还原队列", "下次启动这个版本时会自动导入存档。", ToastTone.Info);
             }
             catch (Exception ex)
             {
@@ -813,6 +814,33 @@ public partial class MainWindow
         }
     }
 
+    private async void NetworkDiag_Click(object sender, RoutedEventArgs e)
+    {
+        NetworkDiagBtn.IsEnabled = false;
+        SetDiagText("正在执行网络诊断…依次检测 DNS、TCP 443 与 TLS/HTTP，最长约十几秒。");
+        try
+        {
+            var report = await NetworkDiagnosticsService.RunAsync();
+            SetDiagText(report.Text);
+            DiagBox.ScrollToHome();
+            Log($"[网络诊断] {report.Reachable}/{report.Total} 条线路可达。");
+            ToastService.Show(report.HasFailure ? "网络诊断：部分线路不可达" : "网络诊断：线路正常",
+                $"{report.Reachable}/{report.Total} 条线路可达 · 点卡片查看报告",
+                report.HasFailure ? ToastTone.Warning : ToastTone.Success, null, 6,
+                () => ShowNetworkReportPanel("网络诊断", report));
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("网络诊断失败", ex);
+            SetDiagText("网络诊断失败：" + ex.Message);
+            ToastService.Show("网络诊断失败", ex.Message, ToastTone.Error, null, 6);
+        }
+        finally
+        {
+            NetworkDiagBtn.IsEnabled = true;
+        }
+    }
+
     private async void ExportDiag_Click(object sender, RoutedEventArgs e)
     {
         var version = DiagVersion();
@@ -828,7 +856,8 @@ public partial class MainWindow
         {
             var path = await Task.Run(() => DiagnosticService.ExportPackage(version, target, Log));
             Log("诊断包已导出：" + path);
-            AppDialog.Info("诊断包已导出：\n" + path, "导出诊断包");
+            ToastService.Show("诊断包已导出", Path.GetFileName(path), ToastTone.Success, null, null,
+                null, new ToastAction { Text = "打开目录", Invoke = () => OpenContainingFolder(path) });
         }
         catch (Exception ex)
         {

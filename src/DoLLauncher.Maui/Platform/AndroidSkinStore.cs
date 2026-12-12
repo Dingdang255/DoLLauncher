@@ -193,9 +193,13 @@ public static class AndroidSkinStore
             if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
             Directory.Move(temp, dest);
 
+            var previous = CurrentFolder;
             if (!Activate(folder)) return (false, "美化包内容读取失败，请检查 skin.json。");
 
             WriteActive(new ActiveSkin { Id = (manifest.Id ?? string.Empty).Trim(), Folder = folder });
+            // 换成另一个美化包时，上一份解压副本不再需要
+            if (previous.Length > 0 && !previous.Equals(folder, StringComparison.OrdinalIgnoreCase))
+                DeleteSkinFolder(previous);
             log?.Invoke($"已启用美化包：{manifest.Name}（{folder}）");
             return (true, StatusText);
         }
@@ -220,6 +224,7 @@ public static class AndroidSkinStore
     /// <summary>卸载美化包：清除启用记录、页面背景与主色覆盖，并恢复用户原主题设置。</summary>
     public static void Deactivate()
     {
+        var folder = CurrentFolder;
         try
         {
             if (File.Exists(ActiveFile)) File.Delete(ActiveFile);
@@ -236,9 +241,40 @@ public static class AndroidSkinStore
         MauiSkinAnimationRunner.StopAll();
         MauiSkinStyler.Unload();
 
+        // 程序目录里的解压副本随卸载一起删除
+        DeleteSkinFolder(folder);
+
         // 恢复用户在设置里选择的主题与主题色
         App.ApplyTheme(AppConfig.Load().General.ThemeMode);
         LogService.Append("设置：已卸载 UI 美化包");
+    }
+
+    /// <summary>删除 <c>skins/</c> 下某个解压出来的美化包目录，并清理安装 / 重装残留的临时目录。</summary>
+    private static void DeleteSkinFolder(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(SkinsRoot)) return;
+            var root = Path.GetFullPath(SkinsRoot) + Path.DirectorySeparatorChar;
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                var dir = Path.GetFullPath(Path.Combine(SkinsRoot, folder));
+                if (dir.StartsWith(root, StringComparison.OrdinalIgnoreCase) && Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+
+            foreach (var dir in Directory.GetDirectories(SkinsRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (!name.StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase) &&
+                    !name.StartsWith(".bak-", StringComparison.OrdinalIgnoreCase)) continue;
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("清理美化包目录失败", ex);
+        }
     }
 
     // ---------- 内部实现 ----------

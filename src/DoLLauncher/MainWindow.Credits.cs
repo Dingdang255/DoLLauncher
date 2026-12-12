@@ -18,6 +18,7 @@ using DoLLauncher.Core.Versions;
 using DoLLauncher.Models;
 using DoLLauncher.Platform;
 using DoLLauncher.Services;
+using AppIcons = DoLLauncher.Core.Ui.AppIcons;
 using SubtitleTextHelper = DoLLauncher.Core.Ui.SubtitleText;
 
 namespace DoLLauncher;
@@ -292,8 +293,8 @@ public partial class MainWindow
         chip.Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF2, 0xF7));
         chip.Child = new TextBlock
         {
-            Text = "\uE71B",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            Text = AppIcons.Link,
+            FontFamily = IconFont.Family,
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.FromRgb(0x13, 0x70, 0xF3)),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -342,7 +343,8 @@ public partial class MainWindow
     {
         if (_projectUrl.Trim().Length == 0)
         {
-            AppDialog.Info("credits.json 里还没有填写项目主页地址。", "项目主页");
+            ToastService.Show("还没填写项目主页",
+                "credits.json 里没有项目主页地址，暂时无法打开。", ToastTone.Warning);
             return;
         }
         OpenExternal(_projectUrl);
@@ -354,7 +356,8 @@ public partial class MainWindow
         var home = (_projectUrl ?? string.Empty).Trim().TrimEnd('/');
         if (home.Length == 0)
         {
-            AppDialog.Info("credits.json 里还没有填写项目主页地址，暂时无法打开反馈页。", "反馈与建议");
+            ToastService.Show("还没填写项目主页",
+                "credits.json 里没有项目主页地址，暂时无法打开反馈页。", ToastTone.Warning);
             return;
         }
         OpenExternal(home + "/issues/new/choose");

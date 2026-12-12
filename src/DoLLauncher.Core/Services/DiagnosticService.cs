@@ -99,6 +99,7 @@ public static class DiagnosticService
                 AddText(zip, "report.txt", report);
                 AddText(zip, "analysis.txt", GameLogAnalysis.Analyze(version));
                 AddText(zip, "system.txt", SystemInfo(version));
+                AddText(zip, "network.txt", NetworkDiagnosticsService.RunSync());
                 AddText(zip, "README.txt", PackageReadme(version));
                 AddText(zip, "version.json", $"{{\n  \"folder\": \"{version.Folder}\",\n  \"gameVersion\": \"{version.GameVersion}\",\n  \"path\": \"{version.FullPath.Replace("\\", "\\\\")}\"\n}}");
 
@@ -124,7 +125,7 @@ public static class DiagnosticService
                     if (boot != null) AddText(zip, "mods/" + mod.FileName + ".boot.json", boot);
                 }
 
-                log("诊断包已写入：检查报告、报错分析、系统信息、日志与模组元数据。");
+                log("诊断包已写入：检查报告、报错分析、系统信息、网络诊断、日志与模组元数据。");
             }
 
             if (File.Exists(outputPath)) File.Delete(outputPath);

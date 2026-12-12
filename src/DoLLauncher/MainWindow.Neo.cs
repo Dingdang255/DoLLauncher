@@ -126,7 +126,9 @@ public partial class MainWindow
                 return;
             }
 
-            AppDialog.Info(NeoPresenter.Result(result), "注入完成");
+            var summary = NeoPresenter.Result(result);
+            ToastService.Show("ModLoader Neo 注入完成", "重启该版本即可在游戏内看到 Mod 管理器；点击浮窗可查看注入结果。",
+                ToastTone.Success, null, null, () => ShowToastDetail("注入结果", summary));
         }
         finally
         {
@@ -155,7 +157,8 @@ public partial class MainWindow
         try
         {
             await Task.Run(() => NeoInstallService.Restore(version));
-            AppDialog.Info("已恢复原版 HTML。", "恢复完成");
+            ToastService.Show("已恢复原版 HTML",
+                "ModLoader Neo 与内置 Mod 管理器已移除，存档与磁盘模组不受影响。", ToastTone.Success);
         }
         catch (NeoException ex)
         {

@@ -20,6 +20,7 @@ using DoLLauncher.Core.Versions;
 using DoLLauncher.Models;
 using DoLLauncher.Platform;
 using DoLLauncher.Services;
+using AppIcons = DoLLauncher.Core.Ui.AppIcons;
 using SubtitleTextHelper = DoLLauncher.Core.Ui.SubtitleText;
 
 namespace DoLLauncher;
@@ -98,6 +99,7 @@ public partial class MainWindow : Window
         _loadingBackupSettings = false;
         ThemeService.Attach(this);
         UiAnimations.AttachWindow(this);
+        ToastService.Attach(ToastLayer);
         BrowserSessionMonitor.Instance.SessionLost += OnBrowserSessionLost;
         GameLogService.FatalDetected += OnGameFatal;
         ModService.InternalWriteStarted += MarkInternalModsChange;
@@ -864,7 +866,7 @@ public partial class MainWindow : Window
     private void MoreActions_Click(object sender, RoutedEventArgs e)
     {
         _moreActionsOpen = MoreActionsHost.Visibility != Visibility.Visible;
-        MoreActionsArrow.Text = _moreActionsOpen ? "\uE70E" : "\uE70D";
+        MoreActionsArrow.Text = _moreActionsOpen ? AppIcons.ChevronUp : AppIcons.ChevronDown;
 
         if (!UiAnimations.Active)
         {
@@ -1102,6 +1104,10 @@ public partial class MainWindow : Window
         if (_loadingMods) return;
         box.IsChecked = !(box.IsChecked ?? false);
         PersistMods();
+        var enabled = box.IsChecked ?? false;
+        var name = (box.DataContext as ModVm)?.Info.Name ?? "";
+        ToastService.Show(enabled ? "已启用模组" : "已停用模组", name,
+            enabled ? ToastTone.Success : ToastTone.Info);
     }
 
     private void ModList_PreviewLeftDown(object sender, MouseButtonEventArgs e)
@@ -1267,6 +1273,7 @@ public partial class MainWindow : Window
         _mods.Insert(to, vm);
         ModList.SelectedItem = vm;
         PersistMods();
+        ToastService.Show("已调整加载顺序", $"{vm.Info.Name} · 第 {to + 1} 位", ToastTone.Info);
     }
 
     private void ModList_LostMouseCapture(object sender, MouseEventArgs e)
@@ -1338,6 +1345,9 @@ public partial class MainWindow : Window
         if (changed == 0) return;
         PersistMods();
         Log($"已将 {changed} 个模组{(enabled ? "启用" : "停用")}。");
+        ToastService.Show(enabled ? $"已启用 {changed} 个模组" : $"已停用 {changed} 个模组",
+            targets.Count == 1 ? targets[0].Info.Name : null,
+            enabled ? ToastTone.Success : ToastTone.Info);
     }
 
     private void ModMenuUp_Click(object sender, RoutedEventArgs e) => MoveSelectedMod(-1);
@@ -1381,10 +1391,16 @@ public partial class MainWindow : Window
     {
         var index = _mods.IndexOf(vm);
         var target = index + delta;
-        if (index < 0 || target < 0 || target >= _mods.Count) return;
+        if (index < 0) return;
+        if (target < 0 || target >= _mods.Count)
+        {
+            ToastService.Show(delta < 0 ? "已经是最前面" : "已经是最后面", vm.Info.Name, ToastTone.Warning);
+            return;
+        }
         _mods.Move(index, target);
         ModList.SelectedItem = vm;
         PersistMods();
+        ToastService.Show(delta < 0 ? "已提前加载" : "已延后加载", vm.Info.Name, ToastTone.Success);
     }
 
     private void PersistMods()
@@ -1413,6 +1429,8 @@ public partial class MainWindow : Window
         if (_selected == null || _selected.Info.IsFileMode) return;
         LoadMods(_selected.Info);
         Log("已重新读取磁盘模组。");
+        ToastService.Show("已重新读取模组", $"共 {_mods.Count} 个，启用 {_mods.Count(m => m.Enabled)} 个",
+            ToastTone.Info);
     }
 
     /// <summary>只读展示整合包 HTML 里内置的模组。</summary>
@@ -1429,13 +1447,13 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LogError("读取内置模组失败", ex);
-            AppDialog.Error("读取内置模组失败：" + ex.Message, "内置模组");
+            ToastService.Show("读取内置模组失败", ex.Message, ToastTone.Error);
             return;
         }
 
         if (mods.Count == 0)
         {
-            AppDialog.Info("当前版本没有内置模组；如果之前解压过，它们已经出现在下方模组列表里。", "内置模组");
+            ToastService.Show("当前版本没有内置模组", "如果之前解压过，它们已经出现在下方模组列表里。", ToastTone.Info);
             return;
         }
 
@@ -1446,13 +1464,15 @@ public partial class MainWindow : Window
 
         if (extractable == 0)
         {
-            AppDialog.Info(list + "\n\n没有可解压的普通模组，ModLoader 必需组件会继续保留在内置。", "内置模组");
+            ToastService.Show("内置模组共 " + mods.Count + " 个", "没有可解压的普通模组，点击查看清单。",
+                ToastTone.Info, null, 6, () => ShowToastDetail("内置模组",
+                    list + "\n\n没有可解压的普通模组，ModLoader 必需组件会继续保留在内置。"));
             return;
         }
 
         if (ServerManager.IsRunning(version.Folder))
         {
-            AppDialog.Warn("这个版本正在运行，请先停止游戏再解压内置模组。", "内置模组");
+            ToastService.Show("请先停止游戏", "这个版本正在运行，停止后再解压内置模组。", ToastTone.Warning, null, 6);
             return;
         }
 
@@ -1468,14 +1488,13 @@ public partial class MainWindow : Window
             LoadMods(version);
             var skipped = result.Skipped > 0 ? $"，{result.Skipped} 个必需组件保留内置" : "";
             Log($"内置模组已解压：{result.Extracted} 个{skipped}。");
-            AppDialog.Info(
-                $"已解压 {result.Extracted} 个模组到 mods/{skipped}。",
-                "解压完成");
+            ToastService.Show("内置模组已解压", $"已解压 {result.Extracted} 个模组到 mods/{skipped}。",
+                ToastTone.Success);
         }
         catch (Exception ex)
         {
             LogError("解压内置模组失败", ex);
-            AppDialog.Error("解压内置模组失败：" + ex.Message, "解压内置模组");
+            ToastService.Show("解压内置模组失败", ex.Message, ToastTone.Error, null, 6);
         }
     }
 
@@ -1514,7 +1533,7 @@ public partial class MainWindow : Window
         var zips = paths.Where(ModService.IsModPackage).ToList();
         if (zips.Count == 0)
         {
-            AppDialog.Info("只支持 .zip / .modpack 模组包。", "导入模组");
+            ToastService.Show("不支持这种文件", "只支持 .zip / .modpack 模组包。", ToastTone.Warning);
             return;
         }
 
@@ -1524,6 +1543,12 @@ public partial class MainWindow : Window
         Log($"导入完成：成功 {count} 个。");
         LoadMods(version);
         RefreshMarketStatus();
+        if (count > 0)
+            ToastService.Show("模组导入完成", zips.Count == 1
+                ? Path.GetFileName(zips[0])
+                : $"成功导入 {count} / {zips.Count} 个", ToastTone.Success);
+        else
+            ToastService.Show("模组导入失败", "没有文件被导入，可打开日志查看原因。", ToastTone.Error, null, 6);
     }
 
     private async void ModDetail_Click(object sender, RoutedEventArgs e)
@@ -1581,10 +1606,11 @@ public partial class MainWindow : Window
             ModService.Rename(_selected.Info.FullPath, vm.Info.FileName, input);
             Log($"已重命名：{vm.Info.FileName} → {input}");
             LoadMods(_selected.Info);
+            ToastService.Show("模组已重命名", $"{vm.Info.Name} → {input}", ToastTone.Success);
         }
         catch (Exception ex)
         {
-            AppDialog.Error("重命名失败：" + ex.Message);
+            ToastService.Show("重命名失败", ex.Message, ToastTone.Error, null, 6);
         }
     }
 
@@ -1614,10 +1640,12 @@ public partial class MainWindow : Window
             Log($"已删除 {deleted} 个模组：{string.Join("、", targets.Select(m => m.Info.FileName))}");
             LoadMods(_selected.Info);
             RefreshMarketStatus();
+            ToastService.Show(deleted == 1 ? "已删除模组" : $"已删除 {deleted} 个模组",
+                deleted == 1 ? targets[0].Info.Name : null, ToastTone.Success);
         }
         catch (Exception ex)
         {
-            AppDialog.Error("删除失败：" + ex.Message);
+            ToastService.Show("删除失败", ex.Message, ToastTone.Error, null, 6);
             LoadMods(_selected.Info);
         }
     }
@@ -1690,8 +1718,8 @@ public partial class MainWindow : Window
         }
         header.Children.Add(new TextBlock
         {
-            Text = ModService.IsNativePack(detail.FilePath)
-                ? "前置：未知（.modpack 是 ModLoader 私有格式，启动器无法解析包内信息）"
+            Text = ModService.IsNativePack(detail.FilePath) && !detail.BootParsed
+                ? "前置：未知（加密的 .modpack 无法解析，或文件损坏）"
                 : detail.Dependencies.Count == 0
                     ? "前置：无"
                     : "前置：" + string.Join("、", detail.Dependencies.Select(d =>
@@ -1755,14 +1783,28 @@ public partial class MainWindow : Window
         {
             var serverState = ServerManager.IsRunning(version.Folder) ? "运行中" : "未运行";
             Log($"本地服务器：{serverState}（端口 {version.Port}）");
-            foreach (var line in ModService.Check(version)) Log(line);
+            var issues = ModService.Check(version);
+            foreach (var line in issues) Log(line);
             ModService.Apply(version.FullPath);
             Log("已重新生成 modList.json。");
             LoadMods(version);
+
+            if (issues.Count == 0)
+            {
+                ToastService.Show("完整性检查完成", "没有发现问题，已重新生成 modList.json。",
+                    ToastTone.Success);
+            }
+            else
+            {
+                ToastService.Show("完整性检查发现 " + issues.Count + " 条问题",
+                    "点击这条浮窗可以查看完整清单。", ToastTone.Warning, null, null,
+                    () => ShowToastDetail("完整性检查", string.Join("\n", issues)));
+            }
         }
         catch (Exception ex)
         {
             LogError("检查失败", ex);
+            ToastService.Show("完整性检查失败", ex.Message, ToastTone.Error);
         }
     }
 
@@ -1805,7 +1847,8 @@ public partial class MainWindow : Window
             await Task.Run(() => PackService.Export(info, includeGame, path, note, Log));
 
             Log("导出完成：" + path);
-            AppDialog.Info("导出完成：\n" + path);
+            ToastService.Show("版本包已导出", Path.GetFileName(path), ToastTone.Success, null, null,
+                null, new ToastAction { Text = "打开目录", Invoke = () => OpenContainingFolder(path) });
         }
         catch (Exception ex)
         {
@@ -2076,6 +2119,7 @@ public partial class MainWindow : Window
             VersionService.RemoveEntry(version.Folder);
             Log("已删除：" + version.FullPath);
             ReloadVersions();
+            ToastService.Show("版本已删除", version.DisplayName + "，目录正在后台清理。", ToastTone.Success);
         }
         catch (Exception ex)
         {

@@ -15,6 +15,7 @@ using DoLLauncher.Core.Browser;
 using DoLLauncher.Core.Story;
 using DoLLauncher.Models;
 using DoLLauncher.Services;
+using AppIcons = DoLLauncher.Core.Ui.AppIcons;
 using Microsoft.Win32;
 
 namespace DoLLauncher;
@@ -136,7 +137,7 @@ public partial class MainWindow
         var pale = TryFindResource("AccentPaleBrush") as Brush ?? Brushes.Transparent;
 
         StoryModActionPanel.Children.Add(MakeStoryModButton("前往模组下载",
-            BuildIconChip("\uE896", pale, accent), StoryModDownload_Click));
+            BuildIconChip(AppIcons.ArrowDownload, pale, accent), StoryModDownload_Click));
         StoryModActionPanel.Children.Add(MakeStoryModButton("打开 GitHub 主页",
             BuildProviderIcon("GitHub"), StoryModGithub_Click));
     }
@@ -188,7 +189,7 @@ public partial class MainWindow
         chip.Child = new TextBlock
         {
             Text = glyph,
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontFamily = IconFont.Family,
             FontSize = 11,
             Foreground = foreground,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -313,7 +314,7 @@ public partial class MainWindow
                        SimulationTracker.HasPage(vm.Info.Folder) && IsSimPageOpen(vm.Info.Folder);
         var stop = _storySimBusy || pageOpen;
         StoryBranchRunBtn.Content = stop ? "停止模拟" : "开始模拟";
-        StoryBranchRunBtn.Tag = stop ? "\uE71A" : "\uE768";
+        StoryBranchRunBtn.Tag = stop ? AppIcons.Stop : AppIcons.Play;
         // 没有存档槽时不允许开始模拟；已开着模拟页时仍可点「停止模拟」
         StoryBranchRunBtn.IsEnabled = stop || StorySlotBox?.SelectedItem != null;
 

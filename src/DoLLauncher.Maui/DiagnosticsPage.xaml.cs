@@ -23,6 +23,7 @@ public partial class DiagnosticsPage : ContentView
     private bool _loaded;
     private bool _exporting;
     private bool _analyzing;
+    private bool _networkDiagRunning;
     private bool _active;
     private bool _liveMode;
     private bool _liveRefreshing;
@@ -475,6 +476,33 @@ public partial class DiagnosticsPage : ContentView
         }
     }
 
+    private async void OnNetworkDiagClicked(object? sender, EventArgs e)
+    {
+        if (_networkDiagRunning) return;
+        _networkDiagRunning = true;
+        SetBusy(true, "正在诊断网络…", "依次检测 DNS、TCP 443 与 TLS/HTTP，最长约十几秒");
+        NetworkPanel.IsVisible = true;
+        NetworkView.Text = "正在执行网络诊断…";
+        try
+        {
+            var report = await NetworkDiagnosticsService.RunAsync();
+            NetworkView.Text = report.Text;
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("网络诊断失败", ex);
+            NetworkView.Text = "网络诊断失败：" + ex.Message;
+        }
+        finally
+        {
+            _networkDiagRunning = false;
+            SetBusy(false);
+        }
+    }
+
+    private async void OnOpenNetworkViewer(object? sender, TappedEventArgs e) =>
+        await TextViewerPage.ShowAsync("网络诊断", NetworkView.Text);
+
     private void SetBusy(bool busy, string message = "处理中…", string? detail = null, double? percent = null)
     {
         BusyLabel.Text = message;
@@ -482,6 +510,7 @@ public partial class DiagnosticsPage : ContentView
         Controls.BusyUi.ShowDetail(BusyDetail, busy, detail, percent);
         ExportButton.IsEnabled = !busy;
         AnalyzeButton.IsEnabled = !busy;
+        NetworkDiagButton.IsEnabled = !busy;
     }
 
     private async void OnOpenGameLogViewer(object? sender, TappedEventArgs e)

@@ -508,10 +508,28 @@ public partial class MainWindow
         ThemeService.Attach(win);
         // 自适应高度的小窗口要在尺寸稳定后再对齐 / 居中，否则会偏出主窗口中心
         AppDialog.AttachDialogChrome(win, 440);
+        var skinBackground = SkinService.DialogBackgroundBrush;
+        if (skinBackground != null) win.Background = skinBackground;
+        else win.SetResourceReference(Window.BackgroundProperty, "BgBrush");
+        win.SetResourceReference(Window.ForegroundProperty, "TextBrush");
+        win.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            win.Close();
+            e.Handled = true;
+        };
 
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
-        var box = new TextBox { Text = initial, Margin = new Thickness(0, 10, 0, 14) };
+        var panel = new StackPanel { Margin = new Thickness(20, 18, 20, 16) };
+        var labelText = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+        labelText.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        panel.Children.Add(labelText);
+
+        var box = new TextBox
+        {
+            Text = initial,
+            Style = TryFindResource("DarkTextBox") as Style,
+            Margin = new Thickness(0, 10, 0, 16),
+        };
         panel.Children.Add(box);
 
         var row = new StackPanel
@@ -519,10 +537,25 @@ public partial class MainWindow
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
-        var ok = new Button { Content = "确定", Padding = new Thickness(18, 5, 18, 5), IsDefault = true };
-        var cancel = new Button { Content = "取消", Padding = new Thickness(18, 5, 18, 5), Margin = new Thickness(8, 0, 0, 0) };
-        row.Children.Add(ok);
+        var cancel = new Button
+        {
+            Content = "取消",
+            Style = TryFindResource("FlatButton") as Style,
+            MinWidth = 84,
+            Margin = new Thickness(0, 0, 8, 0),
+            IsCancel = true,
+        };
+        var ok = new Button
+        {
+            Content = "确定",
+            Style = TryFindResource("FlatButton") as Style,
+            MinWidth = 88,
+            IsDefault = true,
+        };
+        ok.SetResourceReference(Control.ForegroundProperty, "AccentBrush");
+        ok.SetResourceReference(Control.BorderBrushProperty, "AccentSoftBrush");
         row.Children.Add(cancel);
+        row.Children.Add(ok);
         panel.Children.Add(row);
 
         string? result = null;
@@ -697,8 +730,9 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _gameLoaded = false;
-            GameStatusText.Text = "获取失败：" + ex.Message;
+            GameStatusText.Text = "获取失败";
             LogError("获取本体列表失败", ex);
+            ShowNetworkFailureToast("获取本体版本列表", ex);
         }
         finally
         {
@@ -835,8 +869,9 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _packLoaded = false;
-            PackStatusText.Text = "获取失败：" + ex.Message;
+            PackStatusText.Text = "获取失败";
             LogError("获取 Lyra 整合包列表失败", ex);
+            ShowNetworkFailureToast("获取整合包版本列表", ex);
         }
         finally
         {
@@ -992,7 +1027,7 @@ public partial class MainWindow
         {
             PackStatusText.Text = "安装失败";
             LogError("整合包下载/安装失败", ex);
-            AppDialog.Error(ex.Message, "下载失败");
+            ReportDownloadFailure("整合包下载 / 安装", ex);
         }
         finally
         {
@@ -1031,8 +1066,9 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _marketLoaded = false;
-            MarketStatusText.Text = "获取失败：" + ex.Message;
+            MarketStatusText.Text = "获取失败";
             LogError("获取市场索引失败", ex);
+            ShowNetworkFailureToast("获取模组市场索引", ex);
         }
         finally
         {
@@ -1481,8 +1517,9 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MarketStatusText.Text = "获取版本失败：" + ex.Message;
+            MarketStatusText.Text = "获取版本失败";
             LogError("获取模组版本失败", ex);
+            ShowNetworkFailureToast("获取模组版本列表", ex);
         }
         finally
         {
@@ -1548,7 +1585,7 @@ public partial class MainWindow
         {
             GameStatusText.Text = "安装失败";
             LogError("本体下载/安装失败", ex);
-            AppDialog.Error(ex.Message, "下载失败");
+            ReportDownloadFailure("本体下载 / 安装", ex);
         }
         finally
         {
@@ -1732,7 +1769,7 @@ public partial class MainWindow
         {
             SetStatus("安装失败");
             LogError("模组下载/安装失败", ex);
-            AppDialog.Error(ex.Message, "下载失败");
+            ReportDownloadFailure("模组下载 / 安装", ex);
         }
         finally
         {
@@ -1901,7 +1938,7 @@ public partial class MainWindow
         {
             SetStatus("安装失败");
             LogError("模组下载/安装失败", ex);
-            AppDialog.Error(ex.Message, "下载失败");
+            ReportDownloadFailure("模组下载 / 安装", ex);
         }
         finally
         {
@@ -1915,11 +1952,16 @@ public partial class MainWindow
         UpdateDownloadEmptyHint();
         if (e.OldItems != null)
         {
-            foreach (var old in e.OldItems.OfType<DownloadTaskVm>()) old.Finished -= OnDownloadTaskFinished;
+            foreach (var old in e.OldItems.OfType<DownloadTaskVm>())
+            {
+                old.Finished -= OnDownloadTaskFinished;
+                old.PropertyChanged -= OnDownloadTaskStateChanged;
+            }
         }
         if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is not { Count: > 0 } items) return;
         if (items[0] is not DownloadTaskVm task) return;
         task.Finished += OnDownloadTaskFinished;
+        task.PropertyChanged += OnDownloadTaskStateChanged;
         DownloadTaskList.SelectedItem = task;
         DownloadTaskList.ScrollIntoView(task);
     }
@@ -1972,7 +2014,7 @@ public partial class MainWindow
         UpdateCancelButton();
     }
 
-    /// <summary>完成或被取消的任务先留 3 秒，再移除条目。</summary>
+    /// <summary>完成或被取消的任务先留 3 秒，再移除条目；完成时额外发一条成功浮窗。</summary>
     private void OnDownloadTaskFinished(object? sender, EventArgs e)
     {
         if (sender is not DownloadTaskVm task) return;
@@ -1982,6 +2024,9 @@ public partial class MainWindow
             return;
         }
 
+        if (task.State == "完成")
+            ToastService.Show("下载完成", task.Name, ToastTone.Success);
+
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         timer.Tick += (_, _) =>
         {
@@ -1989,6 +2034,26 @@ public partial class MainWindow
             RetireTaskItem(task);
         };
         timer.Start();
+    }
+
+    /// <summary>下载 / 安装失败的任务会留在列表里，这里额外发一条错误浮窗，点卡片看完整原因。</summary>
+    private void OnDownloadTaskStateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(DownloadTaskVm.State)) return;
+        if (sender is not DownloadTaskVm task) return;
+        if (!task.State.StartsWith("失败", StringComparison.Ordinal)) return;
+
+        // 网络类失败：点卡片直接跑一次分层诊断，比只看原始报错更有用
+        if (LooksLikeNetworkText(task.State))
+        {
+            ToastService.Show("下载失败", task.Name + " · 网络请求失败，点卡片运行网络诊断",
+                ToastTone.Error, null, 8, () => _ = ShowNetworkDiagnosisAsync("下载任务"));
+            return;
+        }
+
+        var detail = task.Name + "\n\n" + task.State;
+        ToastService.Show("下载失败", task.Name, ToastTone.Error, null, 6,
+            () => ShowToastDetail("下载失败", detail));
     }
 
     /// <summary>移除条目：开动画时向中心缩小并淡出；关闭动画时直接消失。</summary>

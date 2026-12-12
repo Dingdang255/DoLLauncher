@@ -76,9 +76,9 @@ public partial class ModDetailPage : ContentPage
         DescriptionView.Markdown = description;
         DescriptionPanel.IsVisible = true;
 
-        if (ModService.IsNativePack(detail.FilePath))
+        if (ModService.IsNativePack(detail.FilePath) && !detail.BootParsed)
         {
-            DependencyLabel.Text = "未知（.modpack 是 ModLoader 私有格式，启动器无法解析包内信息）";
+            DependencyLabel.Text = "未知（加密的 .modpack 无法解析，或文件损坏）";
         }
         else if (detail.Dependencies.Count == 0)
         {

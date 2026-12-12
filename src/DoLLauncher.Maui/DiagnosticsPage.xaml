@@ -62,6 +62,36 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!-- 网络诊断 -->
+                <Border Padding="14" StrokeThickness="0" StrokeShape="RoundRectangle 12"
+                        BackgroundColor="{AppThemeBinding Light=#F2F2F2, Dark=#2A2A2A}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="网络诊断" FontSize="15" FontAttributes="Bold" />
+                        <Label FontSize="11" LineBreakMode="WordWrap"
+                               Text="分层检测 DNS、TCP 443 与 TLS/HTTP，给出卡在哪一层以及可操作建议；结果也会写入诊断包。"
+                               TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+                        <Button x:Name="NetworkDiagButton" Text="开始网络诊断" FontSize="13"
+                                HeightRequest="36" CornerRadius="8"
+                                HorizontalOptions="Start" Padding="18,0"
+                                Clicked="OnNetworkDiagClicked"
+                                BackgroundColor="{AppThemeBinding Light=#E0E0E0, Dark=#3C3C3C}"
+                                TextColor="{AppThemeBinding Light=#333333, Dark=#E8E8E8}" />
+                        <Border x:Name="NetworkPanel" IsVisible="False" Padding="10" StrokeThickness="0"
+                                StrokeShape="RoundRectangle 8"
+                                BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#1F1F1F}">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnOpenNetworkViewer" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="点击打开独立查看界面" FontSize="10"
+                                       TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+                                <Label x:Name="NetworkView" FontSize="11" FontFamily="monospace"
+                                       MaxLines="12" LineBreakMode="CharacterWrap" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+                </Border>
+
                 <!-- 兼容性检查 -->
                 <Border Padding="14" StrokeThickness="0" StrokeShape="RoundRectangle 12"
                         BackgroundColor="{AppThemeBinding Light=#F2F2F2, Dark=#2A2A2A}">

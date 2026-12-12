@@ -197,50 +197,154 @@ public static class MauiProgram
 	}
 #endif
 
+	private const string MigrationMarker = ".storage-migrated";
+	private static readonly object MigrationGate = new();
+	private static bool _migrationRunning;
+
 	/// <summary>
-	/// 解析启动器根目录。优先用外部媒体目录 Android/media/&lt;包名&gt;/DoL：
-	/// 它不像 Android/data 那样被系统限制，文件管理器有存储权限就能直接读写；
-	/// 首次升级时把内部目录或旧的 Android/data 目录整体迁移过去，失败则继续用旧目录。
+	/// 解析启动器根目录。优先用外部应用目录 Android/data/&lt;包名&gt;/files/DoL：
+	/// 该目录不会被 MediaStore 收录，游戏图片资源不会跑进相册。
+	/// 从旧目录（Android/media 或更早的内部私有目录）迁移时不在启动阶段阻塞：
+	/// 本次启动继续用旧目录，后台复制完成后写入标记；下次启动切到新目录，再后台清理旧目录。
 	/// </summary>
 	private static string ResolveRoot()
 	{
-		var legacyRoots = new List<string> { Path.Combine(FileSystem.AppDataDirectory, "DoL") };
+		var internalRoot = Path.Combine(FileSystem.AppDataDirectory, "DoL");
 
 #if ANDROID
 		var context = Android.App.Application.Context;
-#pragma warning disable CA1422 // Android/media 在 Android 11+ 依然可用，且不受 Android/data 的限制
-		var mediaRoot = context.GetExternalMediaDirs()?.FirstOrDefault()?.AbsolutePath;
+#pragma warning disable CA1422 // 仅供旧版本迁移：早期版本把根目录放在 Android/media
+		var mediaBase = context.GetExternalMediaDirs()?.FirstOrDefault()?.AbsolutePath;
 #pragma warning restore CA1422
 
+		var legacyRoots = new List<string>();
+		if (!string.IsNullOrWhiteSpace(mediaBase))
+			legacyRoots.Add(Path.Combine(mediaBase, "DoL"));
+		legacyRoots.Add(internalRoot);
+
 		var filesRoot = context.GetExternalFilesDir(null)?.AbsolutePath;
-		if (!string.IsNullOrWhiteSpace(filesRoot))
-			legacyRoots.Add(Path.Combine(filesRoot, "DoL"));
+		if (string.IsNullOrWhiteSpace(filesRoot))
+			return legacyRoots.FirstOrDefault(Directory.Exists) ?? internalRoot;
 
-		if (!string.IsNullOrWhiteSpace(mediaRoot))
+		var root = Path.Combine(filesRoot, "DoL");
+		var legacy = legacyRoots.FirstOrDefault(Directory.Exists);
+		var migrated = File.Exists(Path.Combine(root, MigrationMarker));
+
+		if (migrated)
 		{
-			var root = Path.Combine(mediaRoot, "DoL");
-			if (File.Exists(Path.Combine(root, ".storage-migrated"))) return root;
-			if (File.Exists(Path.Combine(root, "launcher-versions.json"))) return root;
+			if (legacy != null)
+			{
+				// 迁移期间旧目录可能还有新写入：切换前做一次增量同步，确认无遗漏后再后台清理
+				var fresh = true;
+				try
+				{
+					var copied = SyncDirectory(legacy, root);
+					if (copied > 0) LogService.Append($"切换前补齐旧目录的 {copied} 个文件");
+				}
+				catch (Exception ex)
+				{
+					fresh = false;
+					LogService.Error($"切换前补齐旧目录失败，保留旧目录：{legacy}", ex);
+				}
+				if (fresh) StartBackgroundMigration(legacy, root, cleanupOnly: true);
+			}
+			return root;
+		}
 
-			var legacy = legacyRoots.FirstOrDefault(Directory.Exists);
-			if (legacy == null) return root;
+		if (legacy == null) return root; // 全新安装
 
+		// 本次仍用旧目录，避免复制期间界面无数据；后台复制完成并打标记后，下次启动生效
+		StartBackgroundMigration(legacy, root, cleanupOnly: false);
+		return legacy;
+#else
+		return internalRoot;
+#endif
+	}
+
+	/// <summary>
+	/// 后台迁移：复制（多轮补齐迁移期间的新写入）→ 写标记。清理旧目录只在已切换到新目录后进行。
+	/// 中断后不会损坏数据：标记未写入时下次启动仍用旧目录并重新复制。
+	/// </summary>
+	private static void StartBackgroundMigration(string legacy, string target, bool cleanupOnly)
+	{
+		lock (MigrationGate)
+		{
+			if (_migrationRunning) return;
+			_migrationRunning = true;
+		}
+
+		Task.Run(() =>
+		{
 			try
 			{
-				CopyDirectory(legacy, root);
-				File.WriteAllText(Path.Combine(root, ".storage-migrated"),
+				if (cleanupOnly)
+				{
+					CleanupLegacyDirectory(legacy);
+					return;
+				}
+
+				LogService.Append($"开始后台迁移根目录：{legacy} → {target}");
+				Directory.CreateDirectory(target);
+
+				// 三轮同步：第一轮全量复制，后两轮补齐迁移过程中旧目录的新写入
+				for (var pass = 1; pass <= 3; pass++)
+				{
+					var copied = SyncDirectory(legacy, target);
+					LogService.Append($"根目录迁移第 {pass} 轮完成，更新 {copied} 个文件");
+				}
+
+				File.WriteAllText(Path.Combine(target, MigrationMarker),
 					DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-				Directory.Delete(legacy, recursive: true);
-				return root;
+				LogService.Append("根目录后台迁移完成，下次启动切换；旧目录将在后续启动时清理。");
 			}
-			catch
+			catch (Exception ex)
 			{
-				// 迁移失败：继续留在旧目录，下次启动重试
-				return legacy;
+				LogService.Error($"后台迁移根目录失败，下次启动重试：{legacy}", ex);
 			}
+			finally
+			{
+				lock (MigrationGate) { _migrationRunning = false; }
+			}
+		});
+	}
+
+	private static void CleanupLegacyDirectory(string legacy)
+	{
+		try
+		{
+			Directory.Delete(legacy, recursive: true);
+			LogService.Append($"已清理旧目录：{legacy}");
 		}
-#endif
-		return legacyRoots.FirstOrDefault(Directory.Exists) ?? legacyRoots[0];
+		catch (Exception ex)
+		{
+			LogService.Error($"清理旧目录失败，下次启动重试：{legacy}", ex);
+		}
+	}
+
+	/// <summary>按「大小 + 修改时间」增量复制，返回本轮实际写入的文件数。</summary>
+	private static int SyncDirectory(string source, string target)
+	{
+		Directory.CreateDirectory(target);
+		foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+			Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, dir)));
+
+		var copied = 0;
+		foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+		{
+			var info = new FileInfo(file);
+			var dest = Path.Combine(target, Path.GetRelativePath(source, file));
+			var destInfo = new FileInfo(dest);
+			if (destInfo.Exists && destInfo.Length == info.Length &&
+				destInfo.LastWriteTimeUtc >= info.LastWriteTimeUtc)
+				continue;
+
+			var parent = Path.GetDirectoryName(dest);
+			if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+			File.Copy(file, dest, overwrite: true);
+			File.SetLastWriteTimeUtc(dest, info.LastWriteTimeUtc);
+			copied++;
+		}
+		return copied;
 	}
 
 	/// <summary>从 WebView 默认 UA 中提取 Chromium 版本，供设置页/诊断页/诊断包展示。</summary>
@@ -264,18 +368,4 @@ public static class MauiProgram
 		}
 	}
 
-	private static void CopyDirectory(string source, string target)
-	{
-		Directory.CreateDirectory(target);
-		foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
-		{
-			var relative = Path.GetRelativePath(source, dir);
-			Directory.CreateDirectory(Path.Combine(target, relative));
-		}
-		foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-		{
-			var relative = Path.GetRelativePath(source, file);
-			File.Copy(file, Path.Combine(target, relative), overwrite: true);
-		}
-	}
 }

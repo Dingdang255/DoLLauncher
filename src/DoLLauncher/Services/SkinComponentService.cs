@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using DoLLauncher.Controls;
 using DoLLauncher.Core.Skin;
 
 namespace DoLLauncher.Services;
@@ -654,7 +655,7 @@ public static class SkinComponentService
                 var text = new TextBlock
                 {
                     Text = Prop(definition, "glyph"),
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontFamily = IconFont.Family,
                 };
                 ApplyTextProps(text, definition);
                 ApplyBoxProps(text, definition);

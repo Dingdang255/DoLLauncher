@@ -879,8 +879,14 @@ public static class ModService
             Version = string.Empty,
         };
 
-        // .modpack 是 ModLoader 的私有格式，启动器无法读取 boot.json，只按文件名展示
-        if (IsNativePack(path)) return info;
+        // .modpack 是 ModLoader 原生二进制容器：从元数据中取 boot.json 片段解析；
+        // 加密包（带 cryptoInfo / .modpack.crypt）无密码时读不到，退回按文件名展示。
+        if (IsNativePack(path))
+        {
+            if (ModPackBootReader.TryReadBootJson(path, out var nativeBoot))
+                ApplyBootJson(info, nativeBoot);
+            return info;
+        }
 
         try
         {
@@ -891,8 +897,22 @@ public static class ModService
 
             using var stream = entry.Open();
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            var text = reader.ReadToEnd();
-            using var doc = JsonDocument.Parse(text, BootJsonOptions);
+            ApplyBootJson(info, reader.ReadToEnd());
+        }
+        catch
+        {
+            // zip 损坏或 boot.json 不合法：保留文件名，标记为未解析
+            info.BootParsed = false;
+        }
+
+        return info;
+    }
+
+    private static void ApplyBootJson(ModInfo info, string text)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text.TrimStart('\uFEFF', ' ', '\r', '\n', '\t'), BootJsonOptions);
             var root = doc.RootElement;
 
             if (root.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() is { Length: > 0 } name)
@@ -923,11 +943,8 @@ public static class ModService
         }
         catch
         {
-            // zip 损坏或 boot.json 不合法：保留文件名，标记为未解析
             info.BootParsed = false;
         }
-
-        return info;
     }
 
     /// <summary>完整性 / 依赖检查，返回可直接展示的中文报告行。</summary>
@@ -958,7 +975,7 @@ public static class ModService
             {
                 if (IsNativePack(mod.FilePath))
                 {
-                    lines.Add($"[信息] {mod.FileName} 是原生 .modpack 包，启动器只做列出与启停，无法解析依赖。");
+                    lines.Add($"[警告] {mod.FileName} 是原生 .modpack 包，但无法读取其 boot.json（加密包需要密码，或文件损坏）。");
                 }
                 else
                 {

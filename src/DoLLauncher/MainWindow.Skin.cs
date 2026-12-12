@@ -17,8 +17,6 @@ public partial class MainWindow
 
     private void UpdateSkinStatus()
     {
-        SkinStatusText.Text = SkinService.StatusText;
-
         // 美化包已指定的值优先：把会被覆盖的设置整块置灰，避免改了没效果
         var hasThemeOverride = SkinService.Current != null && SkinService.RequiresDarkPalette;
         var accent = SkinService.AccentColor;
@@ -48,7 +46,7 @@ public partial class MainWindow
         ThemeService.Reapply();
         SkinService.ApplyToWindow(this);
         UpdateSkinStatus();
-        AppDialog.Info(message + "\n\n如需还原，点击「卸载美化包」。", "UI 美化包");
+        ToastService.Show("UI 美化包已加载", message + " 如需还原，点击「卸载美化包」。", ToastTone.Success);
     }
 
     private void SkinUnload_Click(object sender, RoutedEventArgs e)
@@ -58,6 +56,7 @@ public partial class MainWindow
         SkinService.ApplyToWindow(this);
         UpdateSkinStatus();
         Log("设置：已卸载 UI 美化包");
+        ToastService.Show("已卸载 UI 美化包", "界面配色已恢复为启动器自己的主题设置。", ToastTone.Success);
     }
 
     private void SkinSettings_Click(object sender, RoutedEventArgs e)

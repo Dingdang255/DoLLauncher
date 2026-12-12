@@ -82,6 +82,14 @@ public partial class MainWindow
 
             AnimationCheck.IsChecked = cfg.General.ShowAnimations;
             UiAnimations.Enabled = cfg.General.ShowAnimations;
+
+            var toastPosition = NormalizeToastPosition(cfg.General.ToastPosition);
+            foreach (var tile in ToastPositionTiles.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>())
+                tile.IsChecked = (tile.Tag as string) == toastPosition;
+            ToastSecondsSlider.Value = Math.Clamp(cfg.General.ToastSeconds, 2, 10);
+            ToastMaxSlider.Value = Math.Clamp(cfg.General.ToastMax, 3, 8);
+            UpdateToastValueText();
+
             AutoUpdateCheck.IsChecked = cfg.General.AutoCheckUpdate;
             UpdateAccentControls(cfg.General.ThemeAccentColor);
             LoadTimingControls(cfg.General);
@@ -101,9 +109,7 @@ public partial class MainWindow
             ClosePageBox.SelectedItem = ClosePageBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(i => (i.Tag as string) == closePage);
             if (ClosePageBox.SelectedItem == null) ClosePageBox.SelectedIndex = 0;
-            BrowserSettingsStatus.Text = string.Empty;
             UpdateBrowserCustomState();
-
             VersionInfoText.Text = BuildInfo.Display;
         }
         finally
@@ -115,38 +121,36 @@ public partial class MainWindow
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
         CheckUpdateBtn.IsEnabled = false;
-        UpdateStatusText.Text = "正在检查更新…";
         Log("检查更新：开始");
         try
         {
             var release = await UpdateService.CheckAsync();
             if (release.Tag.Length == 0)
             {
-                UpdateStatusText.Text = "没有可用的 Release 信息。";
+                ToastService.Show("没有可用的 Release", "仓库暂时没有可读取的发布信息。", ToastTone.Warning);
                 return;
             }
 
             var hasUpdate = BuildInfo.Tag == "dev" || UpdateService.IsNewer(release.Tag, BuildInfo.Tag);
             if (hasUpdate)
             {
-                UpdateStatusText.Text = BuildInfo.Tag == "dev"
-                    ? $"当前为开发版构建，最新 Release 为 {release.Tag}。"
-                    : $"发现新版本 {release.Tag}（当前 {BuildInfo.Tag}）。";
                 Log("检查更新：发现新版本 " + release.Tag);
                 ShowUpdateDialog(release);
             }
             else
             {
-                UpdateStatusText.Text = $"已是最新版本（{BuildInfo.Tag}）。";
                 Log("检查更新：已是最新版本");
+                ToastService.Show("已是最新版本", $"当前 {BuildInfo.Tag}，没有发现更新的 Release。",
+                    ToastTone.Success);
             }
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = ex.Message.Contains("404")
-                ? "仓库还没有发布任何 Release。"
-                : "检查更新失败：" + ex.Message;
             LogError("检查更新失败", ex);
+            if (ex.Message.Contains("404"))
+                ToastService.Show("没有可用的 Release", "仓库还没有发布任何 Release。", ToastTone.Warning);
+            else
+                ShowNetworkFailureToast("检查更新", ex);
         }
         finally
         {
@@ -490,6 +494,134 @@ public partial class MainWindow
         }
     }
 
+    // ---------- 设置：消息浮窗 ----------
+
+    private static string NormalizeToastPosition(string? value) => (value ?? string.Empty).Trim() switch
+    {
+        "leftTop" => "leftTop",
+        "topCenter" => "topCenter",
+        "rightTop" => "rightTop",
+        "leftBottom" => "leftBottom",
+        "bottomCenter" => "bottomCenter",
+        _ => "rightBottom",
+    };
+
+    private void UpdateToastValueText()
+    {
+        // XAML 初始化阶段滑块会先触发一次 ValueChanged，此时后面的文本框还没创建
+        if (ToastSecondsText == null || ToastMaxText == null) return;
+        ToastSecondsText.Text = (int)Math.Round(ToastSecondsSlider.Value) + " 秒";
+        ToastMaxText.Text = (int)Math.Round(ToastMaxSlider.Value) + " 条";
+    }
+
+    private void ToastPosition_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Primitives.ToggleButton tile) return;
+        if (!IsLoaded || _loadingGeneralSettings) return;
+
+        // 六格互斥：点已选中的那格也保持选中
+        foreach (var other in ToastPositionTiles.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>())
+            other.IsChecked = ReferenceEquals(other, tile);
+
+        var position = NormalizeToastPosition(tile.Tag as string);
+        try
+        {
+            var cfg = AppConfig.Load();
+            if (cfg.General.ToastPosition == position) return;
+            cfg.General.ToastPosition = position;
+            AppConfig.Save(cfg);
+            ToastService.ReloadSettings();
+            Log("设置：消息浮窗位置 = " + position);
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void ToastSeconds_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateToastValueText();
+        if (!IsLoaded || _loadingGeneralSettings) return;
+
+        var seconds = (int)Math.Round(ToastSecondsSlider.Value);
+        try
+        {
+            var cfg = AppConfig.Load();
+            if (cfg.General.ToastSeconds == seconds) return;
+            cfg.General.ToastSeconds = seconds;
+            AppConfig.Save(cfg);
+            ToastService.ReloadSettings();
+            Log("设置：消息浮窗停留时长 = " + seconds + " 秒");
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void ToastMax_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateToastValueText();
+        if (!IsLoaded || _loadingGeneralSettings) return;
+
+        var max = (int)Math.Round(ToastMaxSlider.Value);
+        try
+        {
+            var cfg = AppConfig.Load();
+            if (cfg.General.ToastMax == max) return;
+            cfg.General.ToastMax = max;
+            AppConfig.Save(cfg);
+            ToastService.ReloadSettings();
+            Log("设置：消息浮窗同时显示条数 = " + max);
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void ToastPreview_Click(object sender, RoutedEventArgs e)
+    {
+        ToastService.Show("消息浮窗预览",
+            "副标题最多显示两行，超出会省略；进度条随剩余时间匀速收缩，点卡片本身可打开详情面板。",
+            ToastTone.Info, null, null, ShowToastPreviewDetail);
+    }
+
+    private void ShowToastPreviewDetail() =>
+        ShowToastDetail("消息浮窗详情",
+            "这里就是「详情」面板：浮窗上的按钮既可以把内容放到这层全屏遮罩里，"
+            + "也可以像以前一样打开独立窗口。按 Esc 或点遮罩关闭。");
+
+    /// <summary>把长文本放进浮窗的「详情」全屏面板。</summary>
+    private static void ShowToastDetail(string title, string text)
+    {
+        var block = new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13,
+            LineHeight = 22,
+        };
+        block.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+        ToastService.ShowPanel(title, block);
+    }
+
+    /// <summary>浮窗按钮用：打开文件所在目录。</summary>
+    private static void OpenContainingFolder(string path)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            PlatformServices.Links.OpenPath(dir);
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("打开目录失败", ex);
+        }
+    }
+
     private void AutoUpdateCheck_Checked(object sender, RoutedEventArgs e)
     {
         if (_loadingGeneralSettings) return;
@@ -790,7 +922,7 @@ public partial class MainWindow
             var cfg = AppConfig.Load();
             cfg.General.BrowserMode = mode;
             AppConfig.Save(cfg);
-            BrowserSettingsStatus.Text = "已保存，下次启动游戏时生效。";
+            ToastService.Show("浏览器设置已保存", "下次启动游戏时生效。", ToastTone.Success);
             Log("设置：游戏浏览器承载方式 = " +
                 ((BrowserModeBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? mode));
             UpdateBrowserCustomState();
@@ -874,7 +1006,7 @@ public partial class MainWindow
             var cfg = AppConfig.Load();
             cfg.General.BrowserExecutable = path;
             AppConfig.Save(cfg);
-            BrowserSettingsStatus.Text = "已保存，下次启动游戏时生效。";
+            ToastService.Show("浏览器设置已保存", "下次启动游戏时生效。", ToastTone.Success);
             Log("设置：自定义浏览器路径 = " + (path.Length == 0 ? "（空）" : path));
         }
         catch (Exception ex)
@@ -891,7 +1023,7 @@ public partial class MainWindow
             var cfg = AppConfig.Load();
             cfg.General.BrowserArguments = BrowserArgsBox.Text.Trim();
             AppConfig.Save(cfg);
-            BrowserSettingsStatus.Text = "已保存，下次启动游戏时生效。";
+            ToastService.Show("浏览器设置已保存", "下次启动游戏时生效。", ToastTone.Success);
             Log("设置：自定义浏览器参数已更新");
         }
         catch (Exception ex)
@@ -939,6 +1071,7 @@ public partial class MainWindow
     {
         PaneSplitter.RestoreDefaults(this);
         Log("设置：已恢复默认界面布局尺寸");
+        ToastService.Show("布局已恢复默认", "各分区回到设计比例，拖动结果已清除。", ToastTone.Success);
     }
 
 }

@@ -261,11 +261,16 @@ public static class SkinService
                 try { Directory.Delete(backup, recursive: true); } catch { }
             }
 
+            var previous = CurrentFolder;
             if (!Activate(folder)) return (false, "美化包内容读取失败，请检查 skin.json。");
 
             var cfg = AppConfig.Load();
             cfg.General.SkinFolder = folder;
             AppConfig.Save(cfg);
+
+            // 换成另一个美化包时，上一份解压副本不再需要
+            if (previous.Length > 0 && !previous.Equals(folder, StringComparison.OrdinalIgnoreCase))
+                DeleteSkinFolder(previous);
 
             log?.Invoke($"已启用美化包：{manifest.Name}（{folder}）");
             return (true, StatusText);
@@ -376,6 +381,7 @@ public static class SkinService
     /// <summary>卸载美化包并清空配置。</summary>
     public static void Deactivate()
     {
+        var folder = CurrentFolder;
         SkinComponentService.Unload();
         SkinStyleApplier.Unload();
         try
@@ -391,6 +397,36 @@ public static class SkinService
 
         ClearCurrent();
         RefreshEffects();
+        // 程序目录里那份解压副本随卸载一起删掉，避免卸载后仍占着磁盘
+        DeleteSkinFolder(folder);
+    }
+
+    /// <summary>删除 <c>skins\</c> 下某个解压出来的美化包目录，并顺手清理安装 / 重装残留的临时目录。</summary>
+    private static void DeleteSkinFolder(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(SkinsRoot)) return;
+            var root = Path.GetFullPath(SkinsRoot) + Path.DirectorySeparatorChar;
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                var dir = Path.GetFullPath(Path.Combine(SkinsRoot, folder));
+                if (dir.StartsWith(root, StringComparison.OrdinalIgnoreCase) && Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+
+            foreach (var dir in Directory.GetDirectories(SkinsRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (!name.StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase) &&
+                    !name.StartsWith(".bak-", StringComparison.OrdinalIgnoreCase)) continue;
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Error("清理美化包目录失败", ex);
+        }
     }
 
     /// <summary>切换当前主题：重算变量、调色板与样式，并刷新背景纹理 / 环境层 / 边饰。</summary>

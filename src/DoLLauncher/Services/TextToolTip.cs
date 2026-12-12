@@ -29,6 +29,28 @@ public static class TextToolTip
 
     private static bool _initialized;
 
+    /// <summary>标记该元素及其子元素不弹出「显示不全」提示；用于本身可滚动查看全文的容器。</summary>
+    public static readonly DependencyProperty DisabledProperty =
+        DependencyProperty.RegisterAttached("Disabled", typeof(bool), typeof(TextToolTip),
+            new PropertyMetadata(false));
+
+    public static void SetDisabled(DependencyObject element, bool value) =>
+        element.SetValue(DisabledProperty, value);
+
+    public static bool GetDisabled(DependencyObject element) =>
+        (bool)element.GetValue(DisabledProperty);
+
+    /// <summary>自身或任一祖先被标记不提示时返回 true。</summary>
+    private static bool IsSuppressed(DependencyObject? node)
+    {
+        while (node != null)
+        {
+            if (GetDisabled(node)) return true;
+            node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+
     public static void Initialize()
     {
         if (_initialized) return;
@@ -52,6 +74,11 @@ public static class TextToolTip
 
         var text = GetText(element);
         if (string.IsNullOrEmpty(text) || element.ActualWidth <= 0) return;
+        if (IsSuppressed(element))
+        {
+            ClearBubble(element, text);
+            return;
+        }
 
         // 在进入事件的同一拍就判断并挂提示，提示才会随这次悬停正常弹出
         var clipped = IsClipped(element, text, GetFont(element));
@@ -73,7 +100,7 @@ public static class TextToolTip
     private static void Recheck(FrameworkElement element, string text)
     {
         if (!element.IsMouseOver || GetText(element) != text) return;
-        if (!IsClipped(element, text, GetFont(element))) ClearBubble(element, text);
+        if (IsSuppressed(element) || !IsClipped(element, text, GetFont(element))) ClearBubble(element, text);
     }
 
     private static void ShowBubble(FrameworkElement element, string text)

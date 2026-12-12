@@ -117,7 +117,7 @@ dotnet workload install maui-android
 3. 返回启动器时游戏会留在后台，需要退出时在版本详情页点「停止」即可
  > 其它：
  >
- > 数据目录位于 `手机存储根目录/Android/media/com.dol.launcher/DoL`，部分路径旁的「打开文件夹」按钮可直接用文件管理器定位
+ > 数据目录位于 `手机存储根目录/Android/data/com.dol.launcher/files/DoL`，部分路径旁的「打开文件夹」按钮可直接用文件管理器定位。旧版本位于 `Android/media/com.dol.launcher/DoL` 的数据会在后台自动迁移，完成后下次启动生效
 
 ## 常见问题
 

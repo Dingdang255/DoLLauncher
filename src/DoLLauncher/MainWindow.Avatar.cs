@@ -18,12 +18,7 @@ public partial class MainWindow
     private void LoadPlayerAvatar()
     {
         var configured = (AppConfig.Load().General.AvatarPath ?? string.Empty).Trim();
-        ApplyPlayerAvatar(configured, out var reason);
-        AvatarStatusText.Text = configured.Length == 0
-            ? "当前使用内置占位图；点击头像或「上传头像」可选择本地图片。"
-            : reason.Length > 0
-                ? "头像文件不可用，已回退内置占位图：" + reason
-                : "当前头像：" + Path.GetFileName(configured);
+        ApplyPlayerAvatar(configured, out _);
     }
 
     private void Avatar_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => PickPlayerAvatar();
@@ -90,8 +85,8 @@ public partial class MainWindow
             AppConfig.Save(cfg);
 
             ApplyPlayerAvatar(relative, out _);
-            AvatarStatusText.Text = "当前头像：" + Path.GetFileName(relative);
             Log("设置：已更新玩家头像 = " + relative);
+            ToastService.Show("玩家头像已更新", Path.GetFileName(relative), ToastTone.Success);
         }
         catch (Exception ex)
         {
@@ -108,8 +103,17 @@ public partial class MainWindow
             cfg.General.AvatarPath = string.Empty;
             AppConfig.Save(cfg);
             ApplyPlayerAvatar(string.Empty, out _);
-            AvatarStatusText.Text = "当前使用内置占位图；点击头像或「上传头像」可选择本地图片。";
+            // 恢复默认后把 user\avatar.* 副本一起删掉，和上传时「旧文件即删」保持一致
+            var userDir = Path.Combine(Paths.Root, "user");
+            if (Directory.Exists(userDir))
+            {
+                foreach (var file in Directory.GetFiles(userDir, "avatar.*"))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+            }
             Log("设置：已恢复默认头像");
+            ToastService.Show("已恢复默认头像", "当前使用内置占位图。", ToastTone.Success);
         }
         catch (Exception ex)
         {

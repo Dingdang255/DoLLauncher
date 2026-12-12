@@ -58,6 +58,15 @@ public sealed class GeneralSettings
     /// <summary>是否启用界面、按钮、列表与滚动过渡动画。</summary>
     [JsonPropertyName("showAnimations")] public bool ShowAnimations { get; set; } = true;
 
+    /// <summary>消息浮窗显示位置：rightBottom（右下）/ bottomCenter（居中底部）/ leftBottom（左下）。</summary>
+    [JsonPropertyName("toastPosition")] public string ToastPosition { get; set; } = "rightBottom";
+
+    /// <summary>消息浮窗默认停留秒数（2~10）。</summary>
+    [JsonPropertyName("toastSeconds")] public int ToastSeconds { get; set; } = 4;
+
+    /// <summary>消息浮窗同时显示的条数上限（3~8）。</summary>
+    [JsonPropertyName("toastMax")] public int ToastMax { get; set; } = 6;
+
     /// <summary>用户自定义主色（#AARRGGBB）；为空时使用内置默认主题色。</summary>
     [JsonPropertyName("themeAccentColor")] public string ThemeAccentColor { get; set; } = string.Empty;
 
