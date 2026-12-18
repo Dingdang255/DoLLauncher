@@ -18,7 +18,7 @@
 		<ApplicationId>com.dol.launcher</ApplicationId>
 
 		<!-- 版本 -->
-		<ApplicationDisplayVersion>1.9.0</ApplicationDisplayVersion>
+		<ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>
 		<ApplicationVersion>13</ApplicationVersion>
 		<!-- 版本信息由构建注入为 tag|commit|时间，关闭 SDK 的默认生成以便自行写入 -->
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
