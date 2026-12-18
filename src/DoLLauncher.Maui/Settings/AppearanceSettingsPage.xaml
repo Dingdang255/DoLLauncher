@@ -160,6 +160,26 @@
                 </Grid>
             </Border>
 
+            <Border Style="{StaticResource SettingsCard}" StyleClass="card settings-card">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="列表展示方式" Style="{StaticResource SettingsItemTitle}" />
+                    <Label Style="{StaticResource SettingsHint}"
+                           Text="作用于下载中心的版本下载、整合包与模组市场列表。分页展示时按每页条数分页；全部展示时一整个列出来，不显示分页器。" />
+                    <Picker x:Name="ListModePicker" FontSize="12" Margin="0,6,0,0"
+                            SelectedIndexChanged="OnListModeChanged" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border x:Name="ListPageSizeCard" Style="{StaticResource SettingsCard}" StyleClass="card settings-card">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="每页条数" Style="{StaticResource SettingsItemTitle}" />
+                    <Label Style="{StaticResource SettingsHint}"
+                           Text="仅在「分页展示」时生效，默认每页 20 条。返回下载中心后立即套用到各列表。" />
+                    <Picker x:Name="ListPageSizePicker" FontSize="12" Margin="0,6,0,0"
+                            SelectedIndexChanged="OnListPageSizeChanged" />
+                </VerticalStackLayout>
+            </Border>
+
         </VerticalStackLayout>
     </ScrollView>
 

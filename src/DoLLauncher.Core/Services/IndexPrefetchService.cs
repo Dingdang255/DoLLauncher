@@ -11,7 +11,9 @@ public static class IndexPrefetchService
     private static readonly object Sync = new();
     private static readonly Dictionary<string, Task<List<GameRelease>>> GameTasks =
         new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<int, Task<(List<GameRelease> Releases, int LastPage)>> PackTasks = new();
+    private static readonly Dictionary<string, Task<(List<GameRelease> Releases, int LastPage)>> PackTasks =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static Task<List<GameRelease>>? _packAllTask;
     private static Task<MarketCatalog>? _marketTask;
     private static string? _marketSourceKey;
     private static bool _started;
@@ -48,20 +50,33 @@ public static class IndexPrefetchService
         }
     }
 
-    /// <summary>Lyra 整合包某一页；按页码缓存。</summary>
+    /// <summary>Lyra 整合包某一页；按页码与每页条数缓存。</summary>
     public static Task<(List<GameRelease> Releases, int LastPage)> GetPackPageAsync(
-        int page, bool forceRefresh = false)
+        int page, bool forceRefresh = false, int perPage = 10)
     {
         page = Math.Max(1, page);
+        perPage = Math.Clamp(perPage, 1, 100);
+        var key = page + ":" + perPage;
         lock (Sync)
         {
-            if (forceRefresh) PackTasks.Remove(page);
-            if (!PackTasks.TryGetValue(page, out var task))
+            if (forceRefresh) PackTasks.Remove(key);
+            if (!PackTasks.TryGetValue(key, out var task))
             {
-                task = DownloadService.FetchLyraReleasesPageAsync(page);
-                PackTasks[page] = task;
+                task = DownloadService.FetchLyraReleasesPageAsync(page, perPage);
+                PackTasks[key] = task;
             }
             return task;
+        }
+    }
+
+    /// <summary>Lyra 整合包全部 Release；整份缓存复用。</summary>
+    public static Task<List<GameRelease>> GetPackAllAsync(bool forceRefresh = false)
+    {
+        lock (Sync)
+        {
+            if (forceRefresh) _packAllTask = null;
+            _packAllTask ??= DownloadService.FetchAllLyraReleasesAsync();
+            return _packAllTask;
         }
     }
 
@@ -90,14 +105,22 @@ public static class IndexPrefetchService
 
         var game = GetGameReleasesAsync(source);
         var market = GetMarketAsync(log: msg => LogService.Append("[预取] " + msg));
-        var pack = GetPackPageAsync(1);
+        var showAll = ListDisplaySettings.IsAll(config.General);
+        var perPage = ListDisplaySettings.ClampPageSize(config.General.ListPageSize);
+        var packAll = showAll ? GetPackAllAsync() : null;
+        var packPage = showAll ? null : GetPackPageAsync(1, perPage: perPage);
 
         try
         {
-            await Task.WhenAll(new Task[] { game, market, pack });
+            var tasks = new List<Task> { game, market };
+            if (packAll != null) tasks.Add(packAll);
+            if (packPage != null) tasks.Add(packPage);
+            await Task.WhenAll(tasks);
+            var packText = packAll != null
+                ? $"整合包 {packAll.Result.Count} 个（全部展示）"
+                : $"整合包第 1 页 {packPage!.Result.Releases.Count} 个（每页 {perPage} 条）";
             LogService.Append(
-                $"[预取] 完成：游戏 {game.Result.Count} 个版本，模组 {market.Result.Mods.Count} 个，" +
-                $"整合包第 1 页 {pack.Result.Releases.Count} 个");
+                $"[预取] 完成：游戏 {game.Result.Count} 个版本，模组 {market.Result.Mods.Count} 个，" + packText);
         }
         catch (Exception ex)
         {

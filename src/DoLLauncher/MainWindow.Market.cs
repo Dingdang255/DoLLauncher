@@ -713,11 +713,16 @@ public partial class MainWindow
                 _gameAllSourceId = source.Id;
             }
 
-            const int pageSize = 20;
-            _gameLastPage = Math.Max(1, (_gameAllReleases.Count + pageSize - 1) / pageSize);
-            _gamePage = Math.Clamp(page, 1, _gameLastPage);
+            var general = AppConfig.Load().General;
+            var showAll = ListDisplaySettings.IsAll(general);
+            var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
+            _gameLastPage = showAll ? 1 : Math.Max(1, (_gameAllReleases.Count + pageSize - 1) / pageSize);
+            _gamePage = showAll ? 1 : Math.Clamp(page, 1, _gameLastPage);
             _gameReleases.Clear();
-            foreach (var release in _gameAllReleases.Skip((_gamePage - 1) * pageSize).Take(pageSize))
+            var shown = showAll
+                ? _gameAllReleases
+                : _gameAllReleases.Skip((_gamePage - 1) * pageSize).Take(pageSize);
+            foreach (var release in shown)
                 _gameReleases.Add(release);
             if (_gameReleases.Count > 0) GameReleaseList.SelectedIndex = 0;
             _gameLoaded = true;
@@ -725,7 +730,8 @@ public partial class MainWindow
             GameStatusText.Text = _gameLastPage > 1
                 ? $"共 {_gameAllReleases.Count} 个版本 · 第 {_gamePage} / {_gameLastPage} 页"
                 : $"共 {_gameAllReleases.Count} 个版本";
-            Log($"已获取 {_gameAllReleases.Count} 个可安装版本（{source.Name}，第 {_gamePage}/{_gameLastPage} 页）");
+            Log($"已获取 {_gameAllReleases.Count} 个可安装版本（{source.Name}" +
+                (_gameLastPage > 1 ? $"，第 {_gamePage}/{_gameLastPage} 页）" : "）"));
         }
         catch (Exception ex)
         {
@@ -824,21 +830,33 @@ public partial class MainWindow
         PackStatusText.Text = "正在获取 Lyra 整合包列表…";
         try
         {
+            var general = AppConfig.Load().General;
+            var showAll = ListDisplaySettings.IsAll(general);
+            var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
             var requested = Math.Max(1, page);
             var target = requested;
             var apiLast = 1;
             List<GameRelease> releases;
-            while (true)
+            if (showAll)
             {
-                var (list, lastPage) = await DownloadService.FetchLyraReleasesPageAsync(target);
-                apiLast = Math.Max(1, lastPage);
-                releases = list.Where(r => r.Assets.Count > 0).ToList();
-                if (releases.Count > 0 || target <= 1) break;
-                target--;
+                var all = await DownloadService.FetchAllLyraReleasesAsync();
+                releases = all.Where(r => r.Assets.Count > 0).ToList();
+                target = 1;
+            }
+            else
+            {
+                while (true)
+                {
+                    var (list, lastPage) = await DownloadService.FetchLyraReleasesPageAsync(target, pageSize);
+                    apiLast = Math.Max(1, lastPage);
+                    releases = list.Where(r => r.Assets.Count > 0).ToList();
+                    if (releases.Count > 0 || target <= 1) break;
+                    target--;
+                }
             }
 
-            _packPage = target;
-            _packLastPage = target < requested ? target : apiLast;
+            _packPage = showAll ? 1 : target;
+            _packLastPage = showAll ? 1 : (target < requested ? target : apiLast);
             var keepTag = (PackReleaseBox.SelectedItem as GameRelease)?.Tag;
 
             _packFilling = true;
@@ -1082,7 +1100,12 @@ public partial class MainWindow
     /// <summary>筛选序号：异步算完后若已有更新的一次请求，就丢弃旧结果。</summary>
     private int _marketFilterSeq;
 
-    private async void ApplyMarketFilter()
+    /// <summary>当前筛选排序后的完整市场列表，用于本地分页。</summary>
+    private List<MarketMod> _marketFiltered = new();
+    private int _marketPage = 1;
+    private int _marketLastPage = 1;
+
+    private async void ApplyMarketFilter(bool resetPage = false)
     {
         if (MarketCountText == null) return;
         var seq = ++_marketFilterSeq;
@@ -1113,12 +1136,69 @@ public partial class MainWindow
         // 期间又有新的筛选请求，放弃这次结果
         if (seq != _marketFilterSeq) return;
 
+        _marketFiltered = result;
+        if (resetPage) _marketPage = 1;
+        RenderMarketPage();
+    }
+
+    /// <summary>按列表展示设置把当前筛选结果切片后填入列表，并更新分页器。</summary>
+    private void RenderMarketPage()
+    {
+        var general = AppConfig.Load().General;
+        var showAll = ListDisplaySettings.IsAll(general);
+        var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
+        _marketLastPage = showAll
+            ? 1
+            : Math.Max(1, (_marketFiltered.Count + pageSize - 1) / pageSize);
+        _marketPage = showAll ? 1 : Math.Clamp(_marketPage, 1, _marketLastPage);
+
         _marketView.Clear();
-        foreach (var mod in result)
+        var shown = showAll
+            ? _marketFiltered
+            : _marketFiltered.Skip((_marketPage - 1) * pageSize).Take(pageSize);
+        foreach (var mod in shown)
             _marketView.Add(new MarketItemVm(mod, _marketChecked.Contains(MarketKey(mod))));
 
-        MarketCountText.Text = $"{_marketView.Count} / {_marketAll.Count} 个";
+        MarketCountText.Text = $"{_marketFiltered.Count} / {_marketAll.Count} 个";
+        MarketPager.Visibility = _marketLastPage > 1 ? Visibility.Visible : Visibility.Collapsed;
+        MarketPageBox.Text = _marketPage.ToString();
+        MarketPageTotal.Text = $"/ {_marketLastPage}";
         if (_marketView.Count > 0 && MarketList.SelectedItem == null) MarketList.SelectedIndex = 0;
+    }
+
+    private void MarketPagePrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_marketPage <= 1) return;
+        _marketPage--;
+        RenderMarketPage();
+    }
+
+    private void MarketPageNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_marketPage >= _marketLastPage) return;
+        _marketPage++;
+        RenderMarketPage();
+    }
+
+    private void MarketPageBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        CommitMarketPageInput();
+    }
+
+    private void MarketPageBox_LostFocus(object sender, RoutedEventArgs e) => CommitMarketPageInput();
+
+    private void CommitMarketPageInput()
+    {
+        if (!int.TryParse(MarketPageBox.Text.Trim(), out var page) || page < 1 || page > _marketLastPage)
+        {
+            MarketPageBox.Text = _marketPage.ToString();
+            return;
+        }
+        if (page == _marketPage) return;
+        _marketPage = page;
+        RenderMarketPage();
     }
 
     private void LoadMarketSearchPrefs()
@@ -1175,7 +1255,7 @@ public partial class MainWindow
         }
 
         SaveMarketSearchPrefs();
-        ApplyMarketFilter();
+        ApplyMarketFilter(resetPage: true);
     }
 
     /// <summary>
@@ -1333,14 +1413,14 @@ public partial class MainWindow
         }
 
         SaveMarketSearchPrefs();
-        ApplyMarketFilter();
+        ApplyMarketFilter(resetPage: true);
     }
 
     private void MarketSortDesc_Changed(object sender, RoutedEventArgs e)
     {
         if (_loadingMarketPrefs) return;
         SaveMarketSearchPrefs();
-        ApplyMarketFilter();
+        ApplyMarketFilter(resetPage: true);
     }
 
     private static string TagOf(ComboBox? box) => (box?.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty;
@@ -1385,21 +1465,21 @@ public partial class MainWindow
             _marketSearchDebounce.Tick += (_, _) =>
             {
                 _marketSearchDebounce!.Stop();
-                ApplyMarketFilter();
+                ApplyMarketFilter(resetPage: true);
             };
         }
         _marketSearchDebounce.Stop();
         _marketSearchDebounce.Start();
     }
 
-    private void MarketCategory_Changed(object sender, SelectionChangedEventArgs e) => ApplyMarketFilter();
+    private void MarketCategory_Changed(object sender, SelectionChangedEventArgs e) => ApplyMarketFilter(resetPage: true);
 
-    private void MarketFilter_Changed(object sender, SelectionChangedEventArgs e) => ApplyMarketFilter();
+    private void MarketFilter_Changed(object sender, SelectionChangedEventArgs e) => ApplyMarketFilter(resetPage: true);
 
     private void MarketTarget_Changed(object sender, SelectionChangedEventArgs e)
     {
         RefreshMarketStatus();
-        ApplyMarketFilter();
+        ApplyMarketFilter(resetPage: true);
     }
 
     /// <summary>用目标版本磁盘上的模组刷新“已安装 / 可更新”标记。</summary>

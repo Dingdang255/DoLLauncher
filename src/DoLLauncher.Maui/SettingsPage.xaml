@@ -124,7 +124,7 @@
                     <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
                         <Label Text="界面与外观" Style="{StaticResource SettingsItemTitle}" />
                         <Label Style="{StaticResource SettingsHint}"
-                               Text="主题、主题色、玩家头像、启动器副标题与界面过渡动画，修改后立即生效。" />
+                               Text="主题、主题色、玩家头像、启动器副标题、界面过渡动画与列表分页，修改后立即生效。" />
                     </VerticalStackLayout>
                     <Label Grid.Column="2" Text="{x:Static local:IconGlyph.ChevronRight}"
                            FontFamily="FluentIcons" FontSize="12" VerticalOptions="Center"

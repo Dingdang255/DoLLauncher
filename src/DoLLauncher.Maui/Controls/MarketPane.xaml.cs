@@ -19,6 +19,9 @@ public partial class MarketPane : ContentView
     private readonly ObservableCollection<MarketRow> _rows = new();
     private readonly Dictionary<string, MarketRow> _rowCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MarketMod> _all = new();
+    private readonly List<MarketMod> _filtered = new();
+    private int _page = 1;
+    private int _lastPage = 1;
 
     private MarketCatalog? _catalog;
     private bool _loading;
@@ -72,7 +75,7 @@ public partial class MarketPane : ContentView
         else
         {
             await RefreshInstalledStatusAsync();
-            ApplyFilter();
+            ApplyFilter(resetPage: false);
         }
     }
 
@@ -89,7 +92,7 @@ public partial class MarketPane : ContentView
             return;
         }
         await RefreshInstalledStatusAsync();
-        ApplyFilter();
+        ApplyFilter(resetPage: false);
     }
 
     public async Task RefreshAsync()
@@ -202,12 +205,19 @@ public partial class MarketPane : ContentView
 
     // ---------- 筛选 ----------
 
-    private void ApplyFilter()
+    private void ApplyFilter(bool resetPage = true)
     {
         var seq = ++_filterSeq;
+        if (resetPage) _page = 1;
         if (_all.Count == 0)
         {
+            _filtered.Clear();
             _rows.Clear();
+            _page = 1;
+            _lastPage = 1;
+            MarketPager.IsVisible = false;
+            MarketPageBox.Text = "1";
+            MarketPageTotal.Text = "/ 1";
             FilterCountLabel.Text = "0 / 0 个";
             EmptyLabel.Text = _loaded ? "市场索引为空" : "没有符合条件的模组";
             return;
@@ -253,9 +263,9 @@ public partial class MarketPane : ContentView
         }
 
         if (seq != _filterSeq) return;
-        _rows.Clear();
-        foreach (var mod in result) _rows.Add(GetRow(mod));
-        FilterCountLabel.Text = $"{_rows.Count} / {_all.Count} 个";
+        _filtered.Clear();
+        _filtered.AddRange(result);
+        RenderPage();
 
         if (_pendingScrollIndex >= 0)
         {
@@ -267,6 +277,61 @@ public partial class MarketPane : ContentView
                     MarketList.ScrollTo(index, position: ScrollToPosition.Start, animate: false));
             }
         }
+    }
+
+    /// <summary>按「列表与分页」设置把当前筛选结果切片后填入列表，并更新分页器。</summary>
+    private void RenderPage()
+    {
+        var general = AppConfig.Load().General;
+        var showAll = ListDisplaySettings.IsAll(general);
+        var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
+        _lastPage = showAll ? 1 : Math.Max(1, (_filtered.Count + pageSize - 1) / pageSize);
+        _page = showAll ? 1 : Math.Clamp(_page, 1, _lastPage);
+
+        _rows.Clear();
+        var shown = showAll ? _filtered : _filtered.Skip((_page - 1) * pageSize).Take(pageSize);
+        foreach (var mod in shown) _rows.Add(GetRow(mod));
+        FilterCountLabel.Text = $"{_filtered.Count} / {_all.Count} 个";
+        MarketPager.IsVisible = _lastPage > 1;
+        MarketPageBox.Text = _page.ToString();
+        MarketPageTotal.Text = $"/ {_lastPage}";
+    }
+
+    private void ScrollListTop() =>
+        Dispatcher.Dispatch(() => MarketList.ScrollTo(0, position: ScrollToPosition.Start, animate: false));
+
+    private void OnMarketPagePrevClicked(object? sender, EventArgs e)
+    {
+        if (_page <= 1) return;
+        _page--;
+        RenderPage();
+        ScrollListTop();
+    }
+
+    private void OnMarketPageNextClicked(object? sender, EventArgs e)
+    {
+        if (_page >= _lastPage) return;
+        _page++;
+        RenderPage();
+        ScrollListTop();
+    }
+
+    private void OnMarketPageBoxCompleted(object? sender, EventArgs e) => CommitMarketPageInput();
+
+    private void OnMarketPageBoxUnfocused(object? sender, Microsoft.Maui.Controls.FocusEventArgs e) =>
+        CommitMarketPageInput();
+
+    private void CommitMarketPageInput()
+    {
+        if (!int.TryParse(MarketPageBox.Text?.Trim(), out var page) || page < 1 || page > _lastPage)
+        {
+            MarketPageBox.Text = _page.ToString();
+            return;
+        }
+        if (page == _page) return;
+        _page = page;
+        RenderPage();
+        ScrollListTop();
     }
 
     private MarketRow GetRow(MarketMod mod)
@@ -1086,7 +1151,7 @@ public partial class MarketPane : ContentView
         SetSelectMode(false);
         await RefreshInstalledStatusAsync();
         _pendingScrollIndex = _lastVisibleIndex;
-        ApplyFilter();
+        ApplyFilter(resetPage: false);
         // 索引本身不变，这里只把市场缓存预热一次，失败不影响界面。
         _ = Task.Run(async () =>
         {

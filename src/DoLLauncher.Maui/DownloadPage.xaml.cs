@@ -47,6 +47,9 @@ public partial class DownloadPage : ContentView
     private string? _gameAllSourceId;
     private int _packPage = 1;
     private int _packLastPage = 1;
+    /// <summary>上次加载整合包时使用的列表展示设置，用于回到页面时检测设置是否变化。</summary>
+    private bool _packLoadedAll;
+    private int _packLoadedPageSize = ListDisplaySettings.DefaultPageSize;
     private bool _optionsExpanded = true;
     private bool _togglingOptions;
     private bool _activatingMarket;
@@ -95,6 +98,11 @@ public partial class DownloadPage : ContentView
             _loaded = true;
             await LoadAsync();
         }
+        else if (!_loading && _gameAllReleases != null)
+        {
+            // 已缓存版本列表：回到页面时按最新的「列表与分页」设置重新切片。
+            ApplyGamePage(_gamePage);
+        }
 
         if (_marketActive) await ActivateMarketAsync();
         if (_packActive) await LoadPacksAsync(page: _packPage);
@@ -139,13 +147,7 @@ public partial class DownloadPage : ContentView
                 _gameAllSourceId = source.Id;
             }
 
-            const int pageSize = 20;
-            _gameLastPage = Math.Max(1, (_gameAllReleases.Count + pageSize - 1) / pageSize);
-            _gamePage = Math.Clamp(requested, 1, _gameLastPage);
-            _rows.Clear();
-            foreach (var release in _gameAllReleases.Skip((_gamePage - 1) * pageSize).Take(pageSize))
-                _rows.Add(new DownloadRow(release));
-            UpdateGamePager();
+            ApplyGamePage(requested);
         }
         catch (Exception ex)
         {
@@ -170,6 +172,22 @@ public partial class DownloadPage : ContentView
         }
     }
 
+    /// <summary>按「列表与分页」设置把缓存的本体版本切片后填入列表。</summary>
+    private void ApplyGamePage(int requested)
+    {
+        var all = _gameAllReleases ?? new List<GameRelease>();
+        var general = AppConfig.Load().General;
+        var showAll = ListDisplaySettings.IsAll(general);
+        var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
+        _gameLastPage = showAll ? 1 : Math.Max(1, (all.Count + pageSize - 1) / pageSize);
+        _gamePage = showAll ? 1 : Math.Clamp(requested, 1, _gameLastPage);
+        _rows.Clear();
+        var shown = showAll ? all : all.Skip((_gamePage - 1) * pageSize).Take(pageSize);
+        foreach (var release in shown)
+            _rows.Add(new DownloadRow(release));
+        UpdateGamePager();
+    }
+
     private void UpdateGamePager()
     {
         GamePager.IsVisible = _gameLastPage > 1;
@@ -177,16 +195,16 @@ public partial class DownloadPage : ContentView
         GamePageTotal.Text = $"/ {_gameLastPage}";
     }
 
-    private async void OnGamePagePrevClicked(object? sender, EventArgs e)
+    private void OnGamePagePrevClicked(object? sender, EventArgs e)
     {
         if (_loading || _gamePage <= 1) return;
-        await LoadAsync(page: _gamePage - 1);
+        ApplyGamePage(_gamePage - 1);
     }
 
-    private async void OnGamePageNextClicked(object? sender, EventArgs e)
+    private void OnGamePageNextClicked(object? sender, EventArgs e)
     {
         if (_loading || _gamePage >= _gameLastPage) return;
-        await LoadAsync(page: _gamePage + 1);
+        ApplyGamePage(_gamePage + 1);
     }
 
     private void OnGamePageBoxCompleted(object? sender, EventArgs e) => CommitGamePageInput();
@@ -207,7 +225,7 @@ public partial class DownloadPage : ContentView
             return;
         }
         if (page == _gamePage) return;
-        _ = LoadAsync(page: page);
+        ApplyGamePage(page);
     }
 
     // ---------- 子面板 / 侧栏 / 折叠 ----------
@@ -436,7 +454,12 @@ public partial class DownloadPage : ContentView
 
     private async Task LoadPacksAsync(bool force = false, int page = 1)
     {
-        if (_packLoading || (_packLoaded && !force && page == _packPage)) return;
+        var general = AppConfig.Load().General;
+        var showAll = ListDisplaySettings.IsAll(general);
+        var pageSize = ListDisplaySettings.ClampPageSize(general.ListPageSize);
+        if (_packLoading ||
+            (_packLoaded && !force && page == _packPage &&
+             showAll == _packLoadedAll && pageSize == _packLoadedPageSize)) return;
         _packLoading = true;
         PackStatusLabel.Text = "正在获取 Lyra 整合包列表…";
         try
@@ -445,18 +468,29 @@ public partial class DownloadPage : ContentView
             var target = requested;
             var apiLast = 1;
             List<GameRelease> releases;
-            while (true)
+            if (showAll)
             {
-                var pageResult = await IndexPrefetchService.GetPackPageAsync(target, force);
-                apiLast = Math.Max(1, pageResult.LastPage);
-                releases = pageResult.Releases.Where(r => r.Assets.Count > 0).ToList();
-                // 这一页没有可用资产：可用页到此为止，回退一页继续找
-                if (releases.Count > 0 || target <= 1) break;
-                target--;
+                var all = await IndexPrefetchService.GetPackAllAsync(force);
+                releases = all.Where(r => r.Assets.Count > 0).ToList();
+                target = 1;
+            }
+            else
+            {
+                while (true)
+                {
+                    var pageResult = await IndexPrefetchService.GetPackPageAsync(target, force, pageSize);
+                    apiLast = Math.Max(1, pageResult.LastPage);
+                    releases = pageResult.Releases.Where(r => r.Assets.Count > 0).ToList();
+                    // 这一页没有可用资产：可用页到此为止，回退一页继续找
+                    if (releases.Count > 0 || target <= 1) break;
+                    target--;
+                }
             }
 
-            _packPage = target;
-            _packLastPage = target < requested ? target : apiLast;
+            _packPage = showAll ? 1 : target;
+            _packLastPage = showAll ? 1 : (target < requested ? target : apiLast);
+            _packLoadedAll = showAll;
+            _packLoadedPageSize = pageSize;
             var keepTag = (PackReleasePicker.SelectedItem as GameRelease)?.Tag;
 
             _packFilling = true;

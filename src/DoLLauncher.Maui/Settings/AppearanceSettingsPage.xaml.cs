@@ -13,6 +13,10 @@ public partial class AppearanceSettingsPage : ContentPage
     private static readonly string[] ThemeValues = { "system", "light", "dark" };
     private static readonly string[] ThemeNames = { "跟随系统", "亮色", "深色" };
 
+    private static readonly string[] ListModeNames = { "分页展示（默认）", "全部展示" };
+    private static readonly int[] ListPageSizes = { 10, 20, 30, 50, 100 };
+    private static readonly string[] ListPageSizeNames = ListPageSizes.Select(v => $"{v} 条 / 页").ToArray();
+
     private static readonly string[] Presets =
     {
         "#FF1370F3", "#FF6C5CE7", "#FFEC4899", "#FFE5484D", "#FFF59E0B", "#FF22A06B", "#FF0EA5E9",
@@ -38,6 +42,8 @@ public partial class AppearanceSettingsPage : ContentPage
     {
         InitializeComponent();
         ThemePicker.ItemsSource = ThemeNames;
+        ListModePicker.ItemsSource = ListModeNames;
+        ListPageSizePicker.ItemsSource = ListPageSizeNames;
     }
 
     protected override void OnAppearing()
@@ -106,6 +112,14 @@ public partial class AppearanceSettingsPage : ContentPage
             SubtitleEntry.Text = _config.General.Subtitle ?? string.Empty;
             AnimSwitch.IsToggled = _config.General.ShowAnimations;
 
+            ListModePicker.SelectedIndex = ListDisplaySettings.IsAll(_config.General) ? 1 : 0;
+            var pageSize = ListDisplaySettings.ClampPageSize(_config.General.ListPageSize);
+            var sizeIndex = Array.IndexOf(ListPageSizes, pageSize);
+            ListPageSizePicker.SelectedIndex = sizeIndex >= 0
+                ? sizeIndex
+                : Array.IndexOf(ListPageSizes, ListDisplaySettings.DefaultPageSize);
+            UpdateListPageSizeVisible();
+
             var scale = Math.Clamp(_config.General.UiScale, MainApplication.MinUiScale, MainApplication.MaxUiScale);
             UiScaleSlider.Value = scale;
             UpdateUiScaleLabel(scale);
@@ -155,6 +169,33 @@ public partial class AppearanceSettingsPage : ContentPage
         App.ApplyTheme(value);
         UpdateAccentLabels();
         _ = SettingsStore.SaveAsync(_config, "界面主题 = " + ThemeNames[ThemePicker.SelectedIndex]);
+    }
+
+    private void UpdateListPageSizeVisible()
+    {
+        if (ListPageSizeCard == null) return;
+        ListPageSizeCard.IsVisible = ListModePicker.SelectedIndex != 1;
+    }
+
+    private async void OnListModeChanged(object? sender, EventArgs e)
+    {
+        if (_loading || ListModePicker.SelectedIndex < 0) return;
+        UpdateListPageSizeVisible();
+        var mode = ListModePicker.SelectedIndex == 1 ? "all" : "paged";
+        if (ListDisplaySettings.NormalizeMode(_config.General.ListDisplayMode) == mode) return;
+
+        _config.General.ListDisplayMode = mode;
+        await SettingsStore.SaveAsync(_config, "列表展示方式 = " + (mode == "all" ? "全部展示" : "分页展示"));
+    }
+
+    private async void OnListPageSizeChanged(object? sender, EventArgs e)
+    {
+        if (_loading || ListPageSizePicker.SelectedIndex < 0) return;
+        var size = ListPageSizes[ListPageSizePicker.SelectedIndex];
+        if (ListDisplaySettings.ClampPageSize(_config.General.ListPageSize) == size) return;
+
+        _config.General.ListPageSize = size;
+        await SettingsStore.SaveAsync(_config, "列表每页条数 = " + size);
     }
 
     private async void OnPresetTapped(object? sender, TappedEventArgs e)

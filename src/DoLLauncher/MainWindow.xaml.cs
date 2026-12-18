@@ -1789,15 +1789,30 @@ public partial class MainWindow : Window
             Log("已重新生成 modList.json。");
             LoadMods(version);
 
-            if (issues.Count == 0)
+            var errors = issues.Count(l => l.StartsWith("[错误]", StringComparison.Ordinal));
+            var warnings = issues.Count(l => l.StartsWith("[警告]", StringComparison.Ordinal));
+            var tips = issues.Count(l => l.StartsWith("[提示]", StringComparison.Ordinal));
+
+            if (errors == 0 && warnings == 0)
             {
-                ToastService.Show("完整性检查完成", "没有发现问题，已重新生成 modList.json。",
-                    ToastTone.Success);
+                var subtitle = tips > 0
+                    ? "没有发现错误或警告，已重新生成 modList.json；另有 " + tips + " 条提示，点卡片查看。"
+                    : "没有发现问题，已重新生成 modList.json。";
+                Action? showTips = tips > 0
+                    ? () => ShowToastDetail("完整性检查", string.Join("\n", issues))
+                    : null;
+                ToastService.Show("完整性检查完成", subtitle, ToastTone.Success, null, null, showTips);
             }
             else
             {
-                ToastService.Show("完整性检查发现 " + issues.Count + " 条问题",
-                    "点击这条浮窗可以查看完整清单。", ToastTone.Warning, null, null,
+                var parts = new List<string>();
+                if (errors > 0) parts.Add(errors + " 个错误");
+                if (warnings > 0) parts.Add(warnings + " 个警告");
+                var subtitle = tips > 0
+                    ? "另有 " + tips + " 条提示，点卡片查看完整清单。"
+                    : "点卡片查看完整清单。";
+                ToastService.Show("完整性检查：" + string.Join("、", parts), subtitle,
+                    ToastTone.Warning, null, null,
                     () => ShowToastDetail("完整性检查", string.Join("\n", issues)));
             }
         }

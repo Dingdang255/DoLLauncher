@@ -31,7 +31,7 @@
         </Style>
     </ContentView.Resources>
 
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
 
         <!-- 可折叠的搜索 / 筛选面板 -->
         <Border Grid.Row="0" Padding="12" StrokeThickness="0"
@@ -252,8 +252,28 @@
             </VerticalStackLayout>
         </Grid>
 
+        <!-- 分页器 -->
+        <HorizontalStackLayout x:Name="MarketPager" Grid.Row="2" Spacing="2"
+                               IsVisible="False" HorizontalOptions="Center" VerticalOptions="Center">
+            <Button Text="◀" FontSize="10" Padding="0" WidthRequest="30" HeightRequest="30"
+                    CornerRadius="6" Clicked="OnMarketPagePrevClicked"
+                    BackgroundColor="Transparent"
+                    TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+            <Entry x:Name="MarketPageBox" Text="1" FontSize="11" WidthRequest="44"
+                   HorizontalTextAlignment="Center" Keyboard="Numeric"
+                   Completed="OnMarketPageBoxCompleted" Unfocused="OnMarketPageBoxUnfocused"
+                   TextColor="{AppThemeBinding Light=#333333, Dark=#E8E8E8}" />
+            <Label x:Name="MarketPageTotal" Text="/ 1" FontSize="11"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+            <Button Text="▶" FontSize="10" Padding="0" WidthRequest="30" HeightRequest="30"
+                    CornerRadius="6" Clicked="OnMarketPageNextClicked"
+                    BackgroundColor="Transparent"
+                    TextColor="{AppThemeBinding Light=#808080, Dark=#A0A0A0}" />
+        </HorizontalStackLayout>
+
         <!-- 选择模式底部操作栏 -->
-        <Border x:Name="SelectBar" Grid.Row="2" IsVisible="False" Padding="12,8"
+        <Border x:Name="SelectBar" Grid.Row="3" IsVisible="False" Padding="12,8"
                 StrokeThickness="0" StrokeShape="RoundRectangle 12"
                 BackgroundColor="{AppThemeBinding Light=#F2F2F2, Dark=#2A2A2A}">
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">

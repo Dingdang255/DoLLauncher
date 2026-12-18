@@ -154,6 +154,12 @@ public sealed class GeneralSettings
     /// <summary>模组市场排序是否倒序；默认正序（配合默认排序保持 mods.json 原始顺序）。</summary>
     [JsonPropertyName("marketSortDesc")] public bool MarketSortDesc { get; set; } = false;
 
+    /// <summary>下载中心列表展示方式：paged（分页）/ all（全部展示）。</summary>
+    [JsonPropertyName("listDisplayMode")] public string ListDisplayMode { get; set; } = "paged";
+
+    /// <summary>下载中心列表分页时每页条数。</summary>
+    [JsonPropertyName("listPageSize")] public int ListPageSize { get; set; } = 20;
+
     /// <summary>启动器启动时自动检测 GitHub 最新 Release 并在有更新时弹窗提醒。</summary>
     [JsonPropertyName("autoCheckUpdate")] public bool AutoCheckUpdate { get; set; } = true;
 
@@ -179,6 +185,27 @@ public sealed class LauncherConfig
     [JsonPropertyName("backup")] public BackupSettings Backup { get; set; } = new();
     [JsonPropertyName("general")] public GeneralSettings General { get; set; } = new();
     [JsonPropertyName("layout")] public LayoutSettings Layout { get; set; } = new();
+}
+
+/// <summary>下载中心列表展示方式与每页条数的统一规则。</summary>
+public static class ListDisplaySettings
+{
+    public const int MinPageSize = 5;
+    public const int MaxPageSize = 100;
+    public const int DefaultPageSize = 20;
+
+    /// <summary>是否为「全部展示」；其余值一律按分页处理。</summary>
+    public static bool IsAll(GeneralSettings general) =>
+        string.Equals((general.ListDisplayMode ?? string.Empty).Trim(), "all",
+            StringComparison.OrdinalIgnoreCase);
+
+    public static string NormalizeMode(string? value) =>
+        string.Equals((value ?? string.Empty).Trim(), "all", StringComparison.OrdinalIgnoreCase)
+            ? "all"
+            : "paged";
+
+    public static int ClampPageSize(int value) =>
+        Math.Clamp(value <= 0 ? DefaultPageSize : value, MinPageSize, MaxPageSize);
 }
 
 public sealed class BackupEntry

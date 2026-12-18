@@ -229,12 +229,26 @@ public static class DownloadService
     public static async Task<(List<GameRelease> Releases, int LastPage)> FetchLyraReleasesPageAsync(
         int page, int perPage = 10)
     {
+        perPage = Math.Clamp(perPage, 1, 100);
         var res = await GetGithubApiPageAsync(
             $"repos/{LyraSource.Repo}/releases?per_page={perPage}&page={Math.Max(1, page)}");
         var list = ParseReleases(res.Json, LyraSource);
         var lastPage = res.LastPage;
         if (lastPage <= 1 && list.Count >= perPage) lastPage = page + 1;
         return (list, lastPage);
+    }
+
+    /// <summary>一次取回 Lyra 整合包的全部 Release（每页 100 条，顺页翻到底）。</summary>
+    public static async Task<List<GameRelease>> FetchAllLyraReleasesAsync()
+    {
+        var all = new List<GameRelease>();
+        for (var page = 1; page <= 20; page++)
+        {
+            var (list, lastPage) = await FetchLyraReleasesPageAsync(page, 100);
+            all.AddRange(list);
+            if (list.Count == 0 || page >= lastPage) break;
+        }
+        return all;
     }
 
     private static List<GameRelease> ParseReleases(string json, GameSource? source = null)

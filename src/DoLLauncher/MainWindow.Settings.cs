@@ -75,6 +75,16 @@ public partial class MainWindow
                 .FirstOrDefault(i => (i.Tag as string) == cfg.General.VersionGapThreshold.ToString());
             if (VersionGapBox.SelectedItem == null) VersionGapBox.SelectedIndex = 0;
 
+            SelectComboTag(ListDisplayModeBox, ListDisplaySettings.NormalizeMode(cfg.General.ListDisplayMode));
+            var listPageSize = ListDisplaySettings.ClampPageSize(cfg.General.ListPageSize).ToString();
+            ListPageSizeBox.SelectedItem = ListPageSizeBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(i => (i.Tag as string) == listPageSize)
+                ?? ListPageSizeBox.Items.OfType<ComboBoxItem>()
+                    .FirstOrDefault(i => (i.Tag as string) == ListDisplaySettings.DefaultPageSize.ToString());
+            if (ListPageSizeBox.SelectedItem == null) ListPageSizeBox.SelectedIndex = 0;
+            UpdateListPageSizeState();
+
+
             var theme = ThemeService.Normalize(cfg.General.ThemeMode);
             ThemeBox.SelectedItem = ThemeBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(i => (i.Tag as string) == theme);
@@ -291,6 +301,59 @@ public partial class MainWindow
         }
     }
 
+    private void ListDisplay_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingGeneralSettings) return;
+        var mode = ListDisplaySettings.NormalizeMode(TagOf(ListDisplayModeBox));
+        try
+        {
+            var cfg = AppConfig.Load();
+            cfg.General.ListDisplayMode = mode;
+            AppConfig.Save(cfg);
+            UpdateListPageSizeState();
+            Log("设置：列表展示方式 = " + (mode == "all" ? "全部展示" : "分页展示"));
+            ApplyListDisplaySettings();
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void ListPageSize_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingGeneralSettings) return;
+        var raw = TagOf(ListPageSizeBox);
+        var size = ListDisplaySettings.ClampPageSize(int.TryParse(raw, out var value) ? value : 20);
+        try
+        {
+            var cfg = AppConfig.Load();
+            cfg.General.ListPageSize = size;
+            AppConfig.Save(cfg);
+            Log("设置：列表每页条数 = " + size);
+            ApplyListDisplaySettings();
+        }
+        catch (Exception ex)
+        {
+            LogError("保存设置失败", ex);
+        }
+    }
+
+    private void UpdateListPageSizeState()
+    {
+        if (ListPageSizeCard == null) return;
+        var isAll = ListDisplaySettings.NormalizeMode(TagOf(ListDisplayModeBox)) == "all";
+        ListPageSizeCard.Visibility = isAll ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>列表展示设置改动后，立刻按新规则重绘下载中心已加载的列表。</summary>
+    private void ApplyListDisplaySettings()
+    {
+        if (_gameAllReleases != null && !_gameLoading) _ = RefreshGameReleasesAsync(1);
+        if (_marketAll.Count > 0) ApplyMarketFilter(resetPage: true);
+        if (_packLoaded && !_packLoading) _ = RefreshPackAsync(forceReload: true, page: 1);
+    }
+
     private void DownloadSource_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingGeneralSettings) return;
@@ -356,6 +419,7 @@ public partial class MainWindow
         SettingsProblemPanel.Visibility = Visibility.Collapsed;
         SettingsBrowserPanel.Visibility = Visibility.Collapsed;
         SettingsAppearancePanel.Visibility = Visibility.Collapsed;
+        SettingsListPanel.Visibility = Visibility.Collapsed;
         SettingsVersionPanel.Visibility = Visibility.Collapsed;
 
         var panel = SettingsPanelForPath();
@@ -375,6 +439,7 @@ public partial class MainWindow
             "网络下载" => SettingsNetworkPanel,
             "数据与索引" => SettingsDataPanel,
             "数据与索引/模组信息" => SettingsModInfoPanel,
+            "界面与外观/列表与分页" => SettingsListPanel,
             "问题检查" => SettingsProblemPanel,
             "游戏浏览器" => SettingsBrowserPanel,
             "界面与外观" => SettingsAppearancePanel,
@@ -392,9 +457,10 @@ public partial class MainWindow
             "网络下载" => "下载安装包与访问 GitHub 接口时使用的线路，失败会自动回退。",
             "数据与索引" => "模组市场索引的拉取地址与时机，以及模组信息写回。",
             "数据与索引/模组信息" => "是否把索引里补全的作者 / 主页写回模组包。",
+            "界面与外观/列表与分页" => "下载中心版本、整合包与模组市场列表的展示方式与每页条数，修改后立即生效。",
             "问题检查" => "「可能存在问题」里版本差异告警的敏感度。",
             "游戏浏览器" => "打开游戏页使用的浏览器与关页停服行为，修改后下次启动游戏生效。",
-            "界面与外观" => "主题、主题色、玩家头像、UI 美化包、副标题与过渡动画，修改后立即生效。",
+            "界面与外观" => "主题、主题色、玩家头像、UI 美化包、副标题、过渡动画与列表分页，修改后立即生效。",
             "版本信息" => "当前启动器的版本、提交与构建时间，以及启动时自动检测与手动检查更新。",
             _ => "",
         };
