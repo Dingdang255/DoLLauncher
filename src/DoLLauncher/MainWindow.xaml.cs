@@ -2128,9 +2128,16 @@ public partial class MainWindow : Window
         {
             BrowserService.Close(version.Folder);
             ServerManager.Stop(version.Folder);
-            BrowserDataCleaner.CleanVersion(version, Log);
-            // 目录改名是瞬时的，递归删除交给后台，界面立刻刷新
+            // 先把目录挪走（瞬时），浏览器数据清理是附加动作，失败不应阻断删除
             VersionService.DeleteVersionDirectory(version.FullPath, Log);
+            try
+            {
+                BrowserDataCleaner.CleanVersion(version, Log);
+            }
+            catch (Exception ex)
+            {
+                LogError("清理浏览器数据失败", ex);
+            }
             VersionService.RemoveEntry(version.Folder);
             Log("已删除：" + version.FullPath);
             ReloadVersions();

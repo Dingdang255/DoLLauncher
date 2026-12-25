@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
 using System.Text.Json;
 using DoLLauncher.Models;
 
@@ -44,7 +41,7 @@ public sealed class NeoTableEntry
 }
 
 /// <summary>
-/// 版本表加载：本地补充 → 远端缓存 → 内置 → 通用回退。只读，不写盘。
+/// 版本表加载：本地补充 → 远端缓存 → 内置（专属版本号，其次同系列）→ 通用回退。只读，不写盘。
 /// </summary>
 public static class NeoTableStore
 {
@@ -65,28 +62,54 @@ public static class NeoTableStore
     /// <summary>版本目录内的注入清单文件名。</summary>
     public const string ManifestFileName = "neo-install.manifest.json";
 
-    /// <summary>按优先级取表；取不到专属表时回退通用表，再不行返回 null。</summary>
+    /// <summary>按优先级取表：专属表 → 同系列表（0.5.14.7 用 0.5.json）→ 通用表。</summary>
     public static NeoTableEntry? Load(string? gameVersion)
     {
         var version = NormalizeVersion(gameVersion);
 
         if (version.Length > 0)
         {
-            var local = System.IO.Path.Combine(LocalDir, version + ".json");
-            if (TryReadFile(local, out var spec)) return Make(spec, NeoTableSource.Local, local);
+            var exact = TryLoad(version);
+            if (exact != null) return exact;
 
-            var remote = System.IO.Path.Combine(RemoteDir, version + ".json");
-            if (TryReadFile(remote, out spec)) return Make(spec, NeoTableSource.Remote, remote);
-
-            var resource = NeoAssets.VersionResource(version + ".json");
-            if (TryReadText(resource, out spec))
-                return Make(spec, NeoTableSource.Builtin, "内置:versions/" + version + ".json");
+            var family = FamilyKey(version);
+            if (family.Length > 0)
+            {
+                var series = TryLoad(family);
+                if (series != null) return series;
+            }
         }
 
         if (TryReadText(NeoAssets.VersionResource(NeoAssets.GenericVersionFile), out var generic))
             return Make(generic, NeoTableSource.Generic, "内置:versions/" + NeoAssets.GenericVersionFile);
 
         return null;
+    }
+
+    /// <summary>按 本地补充 → 远端缓存 → 内置 取一个表名（完整版本号或系列键）。</summary>
+    private static NeoTableEntry? TryLoad(string key)
+    {
+        var local = System.IO.Path.Combine(LocalDir, key + ".json");
+        if (TryReadFile(local, out var spec)) return Make(spec, NeoTableSource.Local, local);
+
+        var remote = System.IO.Path.Combine(RemoteDir, key + ".json");
+        if (TryReadFile(remote, out spec)) return Make(spec, NeoTableSource.Remote, remote);
+
+        var resource = NeoAssets.VersionResource(key + ".json");
+        if (TryReadText(resource, out spec))
+            return Make(spec, NeoTableSource.Builtin, "内置:versions/" + key + ".json");
+
+        return null;
+    }
+
+    /// <summary>系列键：0.5.14.7 → 0.5；不足三段（没有补丁号）时返回空串。</summary>
+    public static string FamilyKey(string? version)
+    {
+        var text = NormalizeVersion(version);
+        if (text.Length == 0) return string.Empty;
+
+        var parts = text.Split('.');
+        return parts.Length >= 3 ? parts[0] + "." + parts[1] : string.Empty;
     }
 
     private static NeoTableEntry Make(NeoVersionSpec spec, NeoTableSource source, string path) =>

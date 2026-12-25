@@ -2525,7 +2525,8 @@ public sealed class StaticServer : ILocalServer
 
     private static async Task WriteFileAsync(NetworkStream stream, string full, string method, string[] headerLines, CancellationToken ct)
     {
-        await using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024, useAsync: true);
+        // 带上 FileShare.Delete：网页还在读大文件时也允许删除/改名版本目录，避免「访问被拒绝」
+        await using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, useAsync: true);
         var length = fs.Length;
         var contentType = MimeOf(full);
 

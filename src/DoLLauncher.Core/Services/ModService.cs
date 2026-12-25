@@ -951,12 +951,10 @@ public static class ModService
     public static List<string> Check(VersionInfo version)
     {
         var lines = new List<string>();
-        var html = Path.Combine(version.FullPath, Paths.HtmlName);
-        if (!File.Exists(html))
+        var html = VersionService.FindHtml(version.FullPath);
+        if (html == null)
         {
-            var alt = Directory.GetFiles(version.FullPath, "*.html").FirstOrDefault();
-            if (alt == null) lines.Add("[错误] 找不到游戏本体 HTML 文件。");
-            else lines.Add($"[提示] 未找到标准文件名，实际游戏文件为 {Path.GetFileName(alt)}。");
+            lines.Add("[错误] 找不到游戏本体 HTML 文件。");
         }
         else
         {

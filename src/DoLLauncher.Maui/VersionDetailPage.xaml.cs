@@ -593,17 +593,25 @@ public partial class VersionDetailPage : ContentPage
         {
             GameSurface.CloseFor(_version.Folder);
             ServerManager.Stop(_version.Folder);
-            // 与 WPF 删除流程一致：留下该端口的待清理标记，下次任何版本占用这个端口时
-            // 先清空旧 origin 的 IndexedDB / localStorage / 缓存，避免新版本读到旧存档。
-            // 删目录与写清理标记都是重 I/O，必须放到线程池，否则会触发系统「应用无响应」。
-            await Task.Run(() =>
-            {
-                BrowserDataCleaner.CleanVersion(_version, msg => LogService.Append(msg));
-                LauncherStatusService.Sync();
-            });
             // 逐文件删除并回报进度；删上万个文件在 Android 上很慢，需要可见进度
             await Task.Run(() => VersionService.DeleteVersionDirectory(_version.FullPath,
                 msg => LogService.Append(msg), tracker));
+
+            // 与 WPF 删除流程一致：留下该端口的待清理标记，下次任何版本占用这个端口时
+            // 先清空旧 origin 的 IndexedDB / localStorage / 缓存，避免新版本读到旧存档。
+            // 清理属于附加动作，失败不应让删除整体报错。
+            try
+            {
+                await Task.Run(() =>
+                {
+                    BrowserDataCleaner.CleanVersion(_version, msg => LogService.Append(msg));
+                    LauncherStatusService.Sync();
+                });
+            }
+            catch (Exception ex)
+            {
+                LogService.Error("清理浏览器数据失败", ex);
+            }
 
             VersionService.RemoveEntry(_version.Folder);
             LogService.Append("已删除：" + _version.FullPath);

@@ -156,8 +156,7 @@ public static class PackService
                 .Where(n => n.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            var exact = htmlEntries.FirstOrDefault(n =>
-                n.EndsWith(Paths.HtmlName, StringComparison.OrdinalIgnoreCase));
+            var exact = htmlEntries.FirstOrDefault(VersionService.IsGameHtmlName);
             if (exact != null)
                 return new PackInspection
                 {
@@ -336,13 +335,12 @@ public static class PackService
 
     private static void FlattenSingleFolder(string dest, Action<string> log, WorkProgress? progress = null)
     {
-        if (VersionService.FindHtml(dest) != null) return;
+        if (HasGameHtmlAtRoot(dest)) return;
 
         var subDirs = Directory.GetDirectories(dest);
         if (subDirs.Length != 1) return;
 
-        var inner = VersionService.FindHtml(subDirs[0]);
-        if (inner == null) return;
+        if (!HasGameHtmlAtRoot(subDirs[0]) && VersionService.FindHtml(subDirs[0]) == null) return;
 
         log("包内多套了一层目录，正在自动上移…");
         var items = Directory.GetFileSystemEntries(subDirs[0]);
@@ -368,6 +366,12 @@ public static class PackService
             }
         }
         Directory.Delete(subDirs[0], recursive: true);
+    }
+
+    private static bool HasGameHtmlAtRoot(string dir)
+    {
+        try { return Directory.GetFiles(dir, "*.html").Any(VersionService.IsGameHtmlName); }
+        catch { return false; }
     }
 
     public static void CopyDirectory(string source, string target)

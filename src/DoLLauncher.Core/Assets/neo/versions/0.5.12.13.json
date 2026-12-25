@@ -53,8 +53,8 @@
   ],
   "notes": [
     "Roundtrip verified on 0.5.12.13 (loader 1.0.6): source was produced by stripping the Neo build (loader+pack) and reverting all three patches, then reinstalling and boot-smoking with 2 and 26 mods.",
-    "The official stock 0.5.12.13 HTML was not downloaded separately; the boot-hook anchor matches the text the ModLoader builder patched.",
-    "The stock-boot engine refactor is available as a fallback but is verified only on stock 0.5.13.8 and 0.5.0.6.",
+    "2026-12-25: the official stock 0.5.12.13 archive was scanned statically (engine 2.36.1, sc2-minified markers unique) and boot-smoked after injection; the game entered an existing save normally.",
+    "The stock-boot engine refactor is verified on the official 0.5.x line through 0.5.14.7.",
     "Both import guards are optional; a missing anchor downgrades to a warning instead of aborting install.",
     "script-libraries is emitted by the DoL Tweego template and is the stable pre-engine insertion point."
   ]

@@ -7,6 +7,7 @@ using System.Text.Json;
 using DoLLauncher.Core.Data;
 using DoLLauncher.Core.Skin;
 using DoLLauncher.Models;
+using DoLLauncher.Services.Neo;
 
 namespace DoLLauncher.Services;
 
@@ -14,18 +15,40 @@ namespace DoLLauncher.Services;
 public static class SelfTest
 {
     private static readonly List<string> Lines = new();
+    private static string _logPath = string.Empty;
 
-    private static void W(string line) => Lines.Add(line);
+    /// <summary>自检是无界面运行，逐行落盘才能看到进度（尤其是实包矩阵）。</summary>
+    private static void W(string line)
+    {
+        Lines.Add(line);
+        if (_logPath.Length == 0) return;
+        try { File.AppendAllText(_logPath, line + Environment.NewLine, new UTF8Encoding(false)); } catch { }
+    }
 
     public static void Run()
     {
+        _logPath = Path.Combine(Paths.Root, "self-test.log");
+        try { File.WriteAllText(_logPath, string.Empty, new UTF8Encoding(false)); } catch { }
+
         var temp = Path.Combine(Path.GetTempPath(), "dol-selftest-" + Guid.NewGuid().ToString("N")[..6]);
         try
         {
             Directory.CreateDirectory(temp);
             W("== DoL 启动器自检 ==");
             W("根目录：" + Paths.Root);
+            TestHtmlNaming();
+            TestDeleteVersion(temp);
+
+            // 只验 Neo 注入时设 DOL_SELFTEST_NEO=1，跳过其它会走网络/导出慢步骤的自检段
+            if (Environment.GetEnvironmentVariable("DOL_SELFTEST_NEO") == "1")
+            {
+                TestNeo(temp);
+                W("SELFTEST-PASS");
+                return;
+            }
+
             var versions = TestScan();
+            TestNeo(temp);
             TestServer(versions);
             TestModsAndPack(temp);
             TestSkin();
@@ -42,12 +65,6 @@ public static class SelfTest
         finally
         {
             try { Directory.Delete(temp, recursive: true); } catch { }
-            try
-            {
-                File.WriteAllText(Path.Combine(Paths.Root, "self-test.log"), string.Join(Environment.NewLine, Lines),
-                    new UTF8Encoding(false));
-            }
-            catch { }
         }
     }
 
@@ -61,6 +78,43 @@ public static class SelfTest
         }
         if (versions.Count == 0) throw new InvalidOperationException("没有扫描到任何版本");
         return versions;
+    }
+
+    /// <summary>游戏本体文件名识别：Degrees of Lewdity(.html) 或 Degrees of Lewdity &lt;版本号&gt;.html。</summary>
+    private static void TestHtmlNaming()
+    {
+        var samples = new (string Name, bool Game)[]
+        {
+            ("Degrees of Lewdity.html", true),
+            ("Degrees of Lewdity 0.5.14.7.html", true),
+            ("Degrees of Lewdity-0.5.0.6.html", true),
+            ("Degrees of Lewdity 0.5.13.8 (1).html", false),
+            ("Degrees of Lewdity readme.html", false),
+            ("readme.html", false),
+        };
+        foreach (var (name, expected) in samples)
+        {
+            var actual = VersionService.IsGameHtmlName(name);
+            if (actual != expected)
+                throw new InvalidOperationException($"HTML 名称识别异常：{name} 期望 {expected} 实际 {actual}");
+        }
+        W($"HTML 名称识别：{samples.Length} 条符合预期");
+    }
+
+    /// <summary>删除版本：只读文件与普通目录都要能清干净（回归「访问被拒绝」）。</summary>
+    private static void TestDeleteVersion(string temp)
+    {
+        var dir = Path.Combine(temp, "del-ver");
+        Directory.CreateDirectory(Path.Combine(dir, "mods"));
+        var html = Path.Combine(dir, "Degrees of Lewdity 0.5.14.7.html");
+        File.WriteAllText(html, "x", new UTF8Encoding(false));
+        File.SetAttributes(html, File.GetAttributes(html) | FileAttributes.ReadOnly);
+
+        VersionService.DeleteVersionDirectory(dir, W, new WorkProgress());
+        if (Directory.Exists(dir)) throw new InvalidOperationException("版本目录没有被删除");
+        if (Directory.GetDirectories(temp, ".trash-*").Length > 0)
+            throw new InvalidOperationException("删除版本后仍残留 .trash- 目录");
+        W("删除版本：只读文件与目录已清理");
     }
 
     private static void TestServer(List<VersionInfo> versions)
@@ -851,4 +905,193 @@ public static class SelfTest
             W("仅模组包无目标版本时的报错符合预期：" + ex.Message);
         }
     }
+
+    // ---------- ModLoader Neo 注入 ----------
+
+    private static void TestNeo(string temp)
+    {
+        W("ModLoader Neo 注入：");
+
+        var exact = NeoTableStore.Load("0.5.14.7");
+        var series = NeoTableStore.Load("0.5.99.1");
+        var generic = NeoTableStore.Load("0.9.9.9");
+        W($"  表解析：0.5.14.7={exact?.FileName}/{exact?.SourceText}；0.5.99.1={series?.FileName}/{series?.SourceText}；0.9.9.9={generic?.FileName}/{generic?.SourceText}");
+        Expect(exact != null && exact.Source == NeoTableSource.Builtin && exact.FileName == "0.5.14.7.json", "0.5.14.7 命中专属内置表");
+        Expect(series != null && series.Source == NeoTableSource.Builtin && series.FileName == "0.5.json", "0.5.99.1 回退到 0.5 系列表");
+        Expect(generic != null && generic.Source == NeoTableSource.Generic, "0.9.9.9 回退到通用表");
+        Expect(NeoTableStore.FamilyKey("0.5.14.7") == "0.5" && NeoTableStore.FamilyKey("0.5") == "", "系列键只取主次版本");
+
+        var minified = NeoFixture(temp, "min", "0.5.14.7", "Bastion", NeoBodyMinified());
+        var minPlan = NeoInstallService.Plan(minified, isolateStorage: true);
+        W($"  0.5.14.7：表={minPlan.TableSourceText}，启动体={minPlan.BootText}，补丁={PatchText(minPlan)}，pack={minPlan.PackCount}，自检={CheckText(minPlan.Checks)}，警告={minPlan.Warnings.Count}");
+        Expect(minPlan.GameVersion == "0.5.14.7" && minPlan.EngineVersion == "2.36.1", "版本与引擎探测");
+        Expect(minPlan.BootPattern == NeoBootAdapter.PatternMinified, "0.5.14.7 命中 sc2-minified");
+        Expect(minPlan.Checks.Ok, "0.5.14.7 十项自检全部通过");
+        Expect(minPlan.PackCount == 2, "写入两个内置 UI 包");
+        Expect(minPlan.Warnings.Count == 0, "专属表不产生回退警告");
+        Expect(StatusOf(minPlan, "boot-hook-modloader") == NeoPatchStatus.Already, "启动 hook 已由启动体适配写入");
+        Expect(StatusOf(minPlan, "importSave-empty-file-guard") == NeoPatchStatus.Applied, "importSave 空文件保护已应用");
+        Expect(StatusOf(minPlan, "importSettings-empty-file-guard") == NeoPatchStatus.Applied, "importSettings 空文件保护已应用");
+
+        var pretty = NeoFixture(temp, "pretty", "0.5.98.3", "Pale", NeoBodyPretty());
+        var prettyPlan = NeoInstallService.Plan(pretty, isolateStorage: true);
+        W($"  0.5.98.3：表={prettyPlan.TableSourceText}，启动体={prettyPlan.BootText}，自检={CheckText(prettyPlan.Checks)}，警告={prettyPlan.Warnings.Count}");
+        Expect(prettyPlan.TableSource == NeoTableSource.Builtin && prettyPlan.BootPattern == NeoBootAdapter.PatternPretty, "未收录的 0.5.x 版本走系列表并命中 sc2-pretty");
+        Expect(prettyPlan.Checks.Ok && prettyPlan.Warnings.Count == 1, "系列表自检通过且提示未逐版本验证");
+
+        var future = NeoFixture(temp, "generic", "0.9.9.9", "Future", NeoBodyMinified());
+        var futurePlan = NeoInstallService.Plan(future, isolateStorage: true);
+        W($"  0.9.9.9：表={futurePlan.TableSourceText}，自检={CheckText(futurePlan.Checks)}，警告={futurePlan.Warnings.Count}");
+        Expect(futurePlan.Generic && futurePlan.Checks.Ok, "未收录版本走通用表且自检通过");
+
+        var unsupported = NeoFixture(temp, "unsupported", "0.5.14.7", "Bastion",
+            "jQuery(function(){var kernel=0;})(window,window.document,jQuery);");
+        Expect(CatchNeoCode(() => NeoInstallService.Plan(unsupported, true)) == NeoErrorCode.EngineUnsupported,
+            "未知启动体按 ENGINE_UNSUPPORTED 中止");
+
+        var loader = NeoFixture(temp, "loader", "0.5.14.7", "Bastion",
+            NeoBodyMinified() + "var modSC2DataManager={};");
+        Expect(CatchNeoCode(() => NeoInstallService.Plan(loader, true)) == NeoErrorCode.AlreadyLoader,
+            "已带加载器的版本拒绝注入");
+
+        var original = File.ReadAllBytes(minified.HtmlPath);
+        var result = NeoInstallService.Execute(minified, isolateStorage: true);
+        var status = NeoInstallService.GetStatus(minified);
+        W($"  执行：输出 {result.OutputSize / 1024} KB，清单={File.Exists(result.ManifestPath)}，状态={status.LoaderKind}/{status.LoaderNeoVersion}");
+        Expect(File.Exists(minified.HtmlPath + NeoInstallService.OrigSuffix), "注入前保留 .orig");
+        Expect(new FileInfo(minified.HtmlPath).Length > original.Length, "注入后 HTML 变大");
+        Expect(status.LoaderKind == NeoLoaderKind.Neo && status.LoaderNeoVersion.Length > 0, "注入后可识别出 Neo 加载器");
+        Expect(CatchNeoCode(() => NeoInstallService.Plan(minified, true)) == NeoErrorCode.AlreadyLoader, "二次注入被拒绝");
+
+        NeoInstallService.Restore(minified);
+        var restored = File.ReadAllBytes(minified.HtmlPath);
+        W($"  恢复：字节一致={restored.SequenceEqual(original)}，.orig 存在={File.Exists(minified.HtmlPath + NeoInstallService.OrigSuffix)}");
+        Expect(restored.SequenceEqual(original), "恢复原版后字节完全一致");
+        Expect(!File.Exists(minified.HtmlPath + NeoInstallService.OrigSuffix), "恢复后清理 .orig");
+        Expect(!File.Exists(result.ManifestPath), "恢复后清理注入清单");
+
+        TestNeoMatrix(temp);
+    }
+
+    /// <summary>
+    /// 可选的实包矩阵：设置 DOL_NEO_MATRIX 指向官方发布包（zip）目录时，逐个解出 HTML 跑 dry-run，
+    /// 校验版本/引擎探测、启动体命中与十项自检；未设置时跳过。解出的 HTML 用完即删，不占空间。
+    /// </summary>
+    private static void TestNeoMatrix(string temp)
+    {
+        var source = Environment.GetEnvironmentVariable("DOL_NEO_MATRIX");
+        if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source)) return;
+
+        var zips = Directory.GetFiles(source, "*.zip")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        W($"  Neo 实包矩阵：{zips.Count} 个包（{source}）");
+
+        var passed = 0;
+        foreach (var zipPath in zips)
+        {
+            using var zip = ZipFile.OpenRead(zipPath);
+            var entry = zip.Entries
+                .Where(e => e.FullName.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => e.Length)
+                .FirstOrDefault();
+            if (entry == null)
+            {
+                W("    SKIP " + Path.GetFileName(zipPath) + "（没有 HTML）");
+                continue;
+            }
+
+            var dir = Path.Combine(temp, "neo-matrix");
+            Directory.CreateDirectory(dir);
+            var html = Path.Combine(dir, Paths.HtmlName);
+            entry.ExtractToFile(html, overwrite: true);
+
+            var info = new VersionInfo { Folder = "neo-matrix", FullPath = dir, HtmlPath = html, Mode = "http" };
+            var plan = NeoInstallService.Plan(info, isolateStorage: true);
+            W($"    {plan.GameVersion} | {plan.TableSourceText} | {plan.BootPattern} | pack={plan.PackCount} | 自检={CheckText(plan.Checks)} | 警告={plan.Warnings.Count}");
+            Expect(plan.Checks.Ok, Path.GetFileName(zipPath) + " 十项自检");
+
+            File.Delete(html);
+            passed++;
+        }
+
+        W($"  Neo 实包矩阵通过：{passed}/{zips.Count}");
+    }
+
+    private static void Expect(bool ok, string message)
+    {
+        W("    " + (ok ? "OK  " : "FAIL ") + message);
+        if (!ok) throw new InvalidOperationException("Neo 自检失败：" + message);
+    }
+
+    private static NeoErrorCode? CatchNeoCode(Action action)
+    {
+        try
+        {
+            action();
+            return null;
+        }
+        catch (NeoException ex)
+        {
+            return ex.Code;
+        }
+    }
+
+    private static NeoPatchStatus? StatusOf(NeoInstallPlan plan, string id) =>
+        plan.Patches.FirstOrDefault(p => p.Id == id)?.Status;
+
+    private static string PatchText(NeoInstallPlan plan) =>
+        string.Join(", ", plan.Patches.Select(p => p.Id + "=" + p.StatusText));
+
+    private static string CheckText(NeoVerifyResult checks) => checks.Ok ? "全部通过" : checks.FailedText;
+
+    private static VersionInfo NeoFixture(string temp, string name, string version, string versionName, string engineBody)
+    {
+        var dir = Path.Combine(temp, "neo-" + name);
+        Directory.CreateDirectory(dir);
+        var html = Path.Combine(dir, Paths.HtmlName);
+        var text =
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>\n" +
+            "<tw-storydata name=\"Degrees of Lewdity\" format-version=\"2.36.1\" format=\"sugarcube-2\"></tw-storydata>\n" +
+            NeoPatchAnchors() +
+            "<script id=\"script-libraries\" type=\"text/javascript\">window.__neoLib=1;</script>\n" +
+            "<script id=\"script-sugarcube\" type=\"text/javascript\">\n" +
+            "const data = { version: \"" + version + "\", versionName: \"" + versionName + "\" };\n" +
+            engineBody + "\n" +
+            "</script>\n</body></html>";
+        File.WriteAllText(html, text, new UTF8Encoding(false));
+
+        return new VersionInfo
+        {
+            Folder = "neo-" + name,
+            FullPath = dir,
+            HtmlPath = html,
+            Mode = "http",
+            Port = 0,
+            GameVersion = version,
+            DisplayName = "Neo 自检 " + version,
+        };
+    }
+
+    private static string NeoPatchAnchors() =>
+        "<script type=\"text/javascript\">\n" +
+        "function importSave(saveFile) {\n" +
+        "\t\tif (!window.FileReader) return; // Browser is not compatible\n" +
+        "\n" +
+        "\t\tconst reader = new FileReader();\n" +
+        "}\n" +
+        "function importSettings(data) {\n" +
+        "\tswitch (type) {\n" +
+        "\t\tcase \"file\":\n" +
+        "\t\t\treader = new FileReader();\n" +
+        "\t}\n" +
+        "}\n" +
+        "</script>\n";
+
+    private static string NeoBodyMinified() =>
+        "jQuery((()=>{try{const lockId=LoadScreen.lock();var kernel=0;" +
+        "})(window,window.document,jQuery);}";
+
+    private static string NeoBodyPretty() =>
+        "jQuery(() => {\nvar kernel = 0;\n});\n\n})(window, window.document, jQuery);";
 }

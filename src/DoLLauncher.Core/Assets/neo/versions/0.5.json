@@ -1,0 +1,61 @@
+{
+  "schema": "neo-version/1",
+  "gameVersion": "0.5.*",
+  "versionName": "",
+  "engineVersion": "2.36.1",
+  "verified": false,
+  "anchor": {
+    "strategy": "script-libraries",
+    "fallback": "head",
+    "note": "The DoL Tweego template emits script-libraries before the SugarCube engine script in every sampled 0.5.x release."
+  },
+  "loader": {
+    "minNeoVersion": "1.0.0",
+    "testedWith": [
+      "1.0.6"
+    ]
+  },
+  "integrate": {
+    "mode": "auto",
+    "patterns": [
+      "sc2-minified",
+      "sc2-pretty"
+    ],
+    "note": "0.5.0.6 through 0.5.3.7 ship the unminified jQuery(() => ...) boot body; 0.5.4.9 and later ship the minified jQuery((()=>...) form. Both are tried in order; an unknown layout still aborts."
+  },
+  "patches": [
+    {
+      "id": "boot-hook-modloader",
+      "required": true,
+      "unique": true,
+      "find": "window.mainStart();window.initI10n(l10nStrings);",
+      "replace": "// inject ModLoader on there\nif (typeof window.modSC2DataManager !== 'undefined') {\nwindow.modSC2DataManager.startInit().then(() => window.jsPreloader.startLoad()).then(() => {window.mainStart();window.initI10n(l10nStrings);}).catch(err => {console.error(err);});}else {window.mainStart();window.initI10n(l10nStrings);\n}",
+      "already": "// inject ModLoader on there",
+      "revertFind": "// inject ModLoader on there\nif (typeof window.modSC2DataManager !== 'undefined') {\nwindow.modSC2DataManager.startInit().then(() => window.jsPreloader.startLoad()).then(() => {window.mainStart();window.initI10n(l10nStrings);}).catch(err => {console.error(err);});}else {window.mainStart();window.initI10n(l10nStrings);\n}",
+      "revertReplace": "window.mainStart();window.initI10n(l10nStrings);"
+    },
+    {
+      "id": "importSave-empty-file-guard",
+      "required": false,
+      "unique": true,
+      "find": "function importSave(saveFile) {\n\t\tif (!window.FileReader) return; // Browser is not compatible\n\n\t\tconst reader = new FileReader();",
+      "replace": "function importSave(saveFile) {\n\t\tif (!window.FileReader) return; // Browser is not compatible\n\t\tif (!saveFile || !saveFile.length || !saveFile[0] || typeof saveFile[0].size !== \"number\") return; // no file selected\n\n\t\tconst reader = new FileReader();",
+      "already": "if (!saveFile || !saveFile.length || !saveFile[0] || typeof saveFile[0].size !== \"number\") return;"
+    },
+    {
+      "id": "importSettings-empty-file-guard",
+      "required": false,
+      "unique": true,
+      "find": "\t\tcase \"file\":\n\t\t\treader = new FileReader();",
+      "replace": "\t\tcase \"file\":\n\t\t\tif (!data || !data.length || !data[0] || typeof data[0].size !== \"number\") break; // no file selected\n\t\t\treader = new FileReader();",
+      "already": "if (!data || !data.length || !data[0] || typeof data[0].size !== \"number\") break;"
+    }
+  ],
+  "notes": [
+    "Series table for 0.5.x releases that have no dedicated versions/<gameVersion>.json. It is reported as unverified, and the launcher adds an explicit series warning to the preview.",
+    "All 15 official 0.5.x release archives (0.5.0.6, 0.5.1.3, 0.5.2.8, 0.5.3.7, 0.5.4.9, 0.5.5.9, 0.5.6.10, 0.5.7.9, 0.5.8.10, 0.5.9.8, 0.5.10.12, 0.5.11.9, 0.5.12.13, 0.5.13.8, 0.5.14.7) were scanned statically: engine 2.36.1, one script-libraries and one script-sugarcube tag each.",
+    "Boot family boundary: 0.5.0.6 through 0.5.3.7 match sc2-pretty only; 0.5.4.9 through 0.5.14.7 match sc2-minified only.",
+    "Both import empty-file guards match exactly once in every sampled stock file; a miss is a warning, not a failure.",
+    "2026-12-25 起，0.5.0.6–0.5.14.7 共 15 个官方版本都有专属表（均已实机验证），本系列表只服务尚未单列的 0.5.x 版本，因此保持 verified=false。"
+  ]
+}

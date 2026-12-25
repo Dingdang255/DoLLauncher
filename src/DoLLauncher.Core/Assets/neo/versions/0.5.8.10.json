@@ -1,0 +1,58 @@
+{
+    "schema":  "neo-version/1",
+    "gameVersion":  "0.5.8.10",
+    "versionName":  "0.5.8.10",
+    "engineVersion":  "2.36.1",
+    "verified":  true,
+    "anchor":  {
+                   "strategy":  "script-libraries",
+                   "fallback":  "head",
+                   "note":  "The DoL Tweego template emits script-libraries before the SugarCube engine script in every sampled 0.5.x release."
+               },
+    "loader":  {
+                   "minNeoVersion":  "1.0.0",
+                   "testedWith":  [
+                                      "1.0.6"
+                                  ]
+               },
+    "integrate":  {
+                      "mode":  "stock-boot",
+                      "patterns":  [
+                                       "sc2-minified"
+                                   ],
+                      "note":  "官方 stock 0.5.8.10 的启动体为 sc2-minified，适配时把原启动体挪到 window.mainStart 之后再挂 ModLoader。"
+                  },
+    "patches":  [
+                    {
+                        "id":  "boot-hook-modloader",
+                        "required":  true,
+                        "unique":  true,
+                        "find":  "window.mainStart();window.initI10n(l10nStrings);",
+                        "replace":  "// inject ModLoader on there\nif (typeof window.modSC2DataManager !== \u0027undefined\u0027) {\nwindow.modSC2DataManager.startInit().then(() =\u003e window.jsPreloader.startLoad()).then(() =\u003e {window.mainStart();window.initI10n(l10nStrings);}).catch(err =\u003e {console.error(err);});}else {window.mainStart();window.initI10n(l10nStrings);\n}",
+                        "already":  "// inject ModLoader on there",
+                        "revertFind":  "// inject ModLoader on there\nif (typeof window.modSC2DataManager !== \u0027undefined\u0027) {\nwindow.modSC2DataManager.startInit().then(() =\u003e window.jsPreloader.startLoad()).then(() =\u003e {window.mainStart();window.initI10n(l10nStrings);}).catch(err =\u003e {console.error(err);});}else {window.mainStart();window.initI10n(l10nStrings);\n}",
+                        "revertReplace":  "window.mainStart();window.initI10n(l10nStrings);"
+                    },
+                    {
+                        "id":  "importSave-empty-file-guard",
+                        "required":  false,
+                        "unique":  true,
+                        "find":  "function importSave(saveFile) {\n\t\tif (!window.FileReader) return; // Browser is not compatible\n\n\t\tconst reader = new FileReader();",
+                        "replace":  "function importSave(saveFile) {\n\t\tif (!window.FileReader) return; // Browser is not compatible\n\t\tif (!saveFile || !saveFile.length || !saveFile[0] || typeof saveFile[0].size !== \"number\") return; // no file selected\n\n\t\tconst reader = new FileReader();",
+                        "already":  "if (!saveFile || !saveFile.length || !saveFile[0] || typeof saveFile[0].size !== \"number\") return;"
+                    },
+                    {
+                        "id":  "importSettings-empty-file-guard",
+                        "required":  false,
+                        "unique":  true,
+                        "find":  "\t\tcase \"file\":\n\t\t\treader = new FileReader();",
+                        "replace":  "\t\tcase \"file\":\n\t\t\tif (!data || !data.length || !data[0] || typeof data[0].size !== \"number\") break; // no file selected\n\t\t\treader = new FileReader();",
+                        "already":  "if (!data || !data.length || !data[0] || typeof data[0].size !== \"number\") break;"
+                    }
+                ],
+    "notes":  [
+                  "官方 stock 0.5.8.10（sha256 前 16 位 cc85cd13d5f2b339）：引擎 2.36.1，sc2-minified 的起止标记各唯一命中。",
+                  "2026-12-25 实机验证：注入后启动正常，可进入存档，verified=true。",
+                  "两条 import 空文件保护在该 stock 上唯一命中，按可选补丁处理。"
+              ]
+}

@@ -143,13 +143,27 @@ public static class VersionService
         }
 
         var trash = Path.Combine(parent, $".trash-{DateTime.Now:HHmmss}-{Path.GetFileName(folderPath)}");
-        try
+
+        // 网页可能还在读 HTML、杀毒/索引也可能短暂占用，改名失败先重试几次再退回直接删除
+        Exception? lastError = null;
+        for (var attempt = 0; attempt < 6; attempt++)
         {
-            Directory.Move(folderPath, trash);
+            try
+            {
+                Directory.Move(folderPath, trash);
+                lastError = null;
+                break;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                if (attempt < 5) Thread.Sleep(150);
+            }
         }
-        catch (Exception ex)
+
+        if (lastError != null)
         {
-            log?.Invoke($"目录改名失败，改为直接删除：{ex.Message}");
+            log?.Invoke($"目录改名失败，改为直接删除：{lastError.Message}");
             if (progress == null) Task.Run(() => TryDeleteTree(folderPath, log));
             else DeleteTreeWithProgress(folderPath, log, progress);
             return;
@@ -182,31 +196,87 @@ public static class VersionService
             }
             catch
             {
-                // 单个文件删不掉不影响整体流程，最后统一清理。
+                // 只读属性或被短暂占用：清掉只读再试一次，仍失败留给最后统一清理。
+                try
+                {
+                    var attrs = File.GetAttributes(file);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                    File.Delete(file);
+                }
+                catch
+                {
+                }
             }
         }
 
         progress.Report(0.97, "正在清理版本目录");
-        try
-        {
-            Directory.Delete(path, recursive: true);
-        }
-        catch (Exception ex)
-        {
-            log?.Invoke($"清理目录失败（下次启动会重试）：{ex.Message}");
-        }
+        var error = TryDeleteDirectory(path, 3);
+        if (error != null) log?.Invoke($"清理目录失败（下次启动会重试）：{error}");
         progress.Report(1, "正在清理版本目录");
     }
 
     private static void TryDeleteTree(string path, Action<string>? log)
     {
+        var error = TryDeleteDirectory(path, 3);
+        if (error != null) log?.Invoke($"清理目录失败（下次启动会重试）：{error}");
+    }
+
+    /// <summary>递归删除，失败时清掉只读属性并重试；成功返回 null，失败返回最后一次错误。</summary>
+    private static string? TryDeleteDirectory(string path, int attempts)
+    {
+        string? error = null;
+        for (var i = 0; i < attempts; i++)
+        {
+            try
+            {
+                Directory.Delete(path, recursive: true);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                ClearReadOnly(path);
+                if (i < attempts - 1) Thread.Sleep(200);
+            }
+        }
+
+        return error;
+    }
+
+    /// <summary>把目录树里的只读属性清掉；都失败也不影响后续重试。</summary>
+    private static void ClearReadOnly(string path)
+    {
         try
         {
-            Directory.Delete(path, recursive: true);
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var attrs = File.GetAttributes(file);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                }
+                catch
+                {
+                }
+            }
+
+            foreach (var dir in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var attrs = File.GetAttributes(dir);
+                    if ((attrs & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(dir, attrs & ~FileAttributes.ReadOnly);
+                }
+                catch
+                {
+                }
+            }
         }
-        catch (Exception ex)
+        catch
         {
-            log?.Invoke($"清理目录失败（下次启动会重试）：{ex.Message}");
         }
     }
 
@@ -241,8 +311,29 @@ public static class VersionService
     {
         var standard = Path.Combine(versionDir, Paths.HtmlName);
         if (File.Exists(standard)) return standard;
-        var any = Directory.GetFiles(versionDir, "*.html").OrderBy(f => f).FirstOrDefault();
-        return any;
+
+        var htmls = Directory.GetFiles(versionDir, "*.html")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (htmls.Count == 0) return null;
+
+        return htmls.FirstOrDefault(IsGameHtmlName) ?? htmls[0];
+    }
+
+    /// <summary>
+    /// 文件名是否是游戏本体：<c>Degrees of Lewdity.html</c>，或 <c>Degrees of Lewdity &lt;版本号&gt;.html</c>。
+    /// 版本号只允许数字与点，分隔用空格 / 连字符 / 下划线，避免把 readme、攻略页误判成本体。
+    /// </summary>
+    public static bool IsGameHtmlName(string path)
+    {
+        var name = (Path.GetFileNameWithoutExtension(path) ?? string.Empty).Trim();
+        const string prefix = "Degrees of Lewdity";
+        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+
+        var rest = name[prefix.Length..].Trim();
+        if (rest.Length == 0) return true;
+
+        return rest.All(c => char.IsDigit(c) || c == '.' || c == ' ' || c == '-' || c == '_');
     }
 
     /// <summary>优先从目录名取版本号；目录名不含版本时扫描 HTML 内的 version: "x.y.z"。</summary>

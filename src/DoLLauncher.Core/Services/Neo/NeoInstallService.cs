@@ -434,6 +434,9 @@ public static class NeoInstallService
 
         if (table.Generic)
             result.Warnings.Add("该版本未收录适配规则，使用的是通用规则，可能启动失败。");
+        else if (table.Spec.GameVersion.EndsWith(".*", StringComparison.Ordinal))
+            result.Warnings.Add("该版本没有逐版本适配表，使用的是「" +
+                                table.Spec.GameVersion.Replace(".*", ".x") + "」系列规则，尚未逐版本验证。");
 
         // 1. 启动体适配
         var output = IntegrateEngine(text, table.Spec, result);
@@ -454,6 +457,11 @@ public static class NeoInstallService
 
         // 3. 文本补丁
         output = NeoPatcher.Apply(output, table.Spec.Patches, result.Patches);
+        foreach (var patch in result.Patches)
+        {
+            if (patch.Status is NeoPatchStatus.Missing or NeoPatchStatus.Ambiguous)
+                result.Warnings.Add("可选补丁未生效：" + patch.Id + "（" + patch.StatusText + "）");
+        }
 
         // 4. UI mod 包（页面已自带列表时不再重复写入）
         if (NeoHtmlDetector.LocatePack(output) == null)
