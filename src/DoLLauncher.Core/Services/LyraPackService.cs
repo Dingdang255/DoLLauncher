@@ -336,13 +336,15 @@ public static class LyraPackService
         {
             foreach (var path in moved)
             {
-                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                try { if (File.Exists(path)) File.Delete(path); }
+                catch (Exception ex) { log($"[Lyra] 回滚时删除 {Path.GetFileName(path)} 失败：{ex.Message}"); }
             }
 
             if (moved.Count > 0)
             {
                 // 恢复 modList.json / mods-state.json，避免指向已删除的 zip
-                try { ModService.Save(versionDir, ModService.Load(versionDir)); } catch { }
+                try { ModService.Save(versionDir, ModService.Load(versionDir)); }
+                catch (Exception ex) { log($"[Lyra] 回滚 modList.json 失败：{ex.Message}"); }
             }
 
             throw;

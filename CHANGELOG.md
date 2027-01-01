@@ -2,6 +2,19 @@
 
 > 平台标注（v1.7.0 起）：`WPF` = Windows 桌面端；`Android` = .NET MAUI 端；`WPF / Android` = 两端同步；`文档` = 仓库文档。历史版本段落保留原文。
 
+## v1.8.3 — 2027-01-01
+
+### 修复
+
+- （WPF / Android）内置本地服务新增访问来源校验：只接受 `127.0.0.1:<端口>` 与 `localhost:<端口>` 的 Host，写接口还要求 Origin 与自身同源。避免任意网页跨站触发备份删除、存档写入等操作，也避免域名解析到回环地址后读取存档内容。
+- （WPF / Android）存档与整合包的清理、回滚失败不再静默：槽位旧详情清理、待导入标记与清理标记删除、Lyra 回滚时恢复 `modList.json`、导入失败回滚删目录失败都会写入启动器日志，便于定位数据残留。
+
+### 开发
+
+- （WPF / Android）美化包中与控件无关的逻辑（状态规则匹配、过渡声明收集、`var()` / `url()` / 时间解析）抽取到 Core 的 `SkinRuleState` 与 `SkinValueSyntax`，两端样式器改为共用；Android 端同时补齐 `transition-property/duration/delay/timing-function` 长写支持。
+- （WPF / Android）新增美化包一致性检查：加载皮肤时按「两端都支持 / 仅 WPF / 仅 Android / 两端都未实现」归类每条声明，并校验 `animation`、`transform`、`transition` 与时间值，摘要写入日志，完整报告可由 `SkinConformance.BuildJson` 取得。
+- （构建）新增 `global.json` 固定仓库使用 .NET 10 SDK，避免本机更新的 SDK 缺少 `maui-android` 工作负载导致构建失败。
+
 ## v1.8.2 — 2026-12-25
 
 ### 新增

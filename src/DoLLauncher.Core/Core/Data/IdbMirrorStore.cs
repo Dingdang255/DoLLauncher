@@ -97,7 +97,9 @@ public static class IdbMirrorStore
 
     public static void MarkImportDone(string versionDir)
     {
-        try { File.Delete(ImportFile(versionDir)); } catch { }
+        // 删除失败会让待导入内容在下次启动时被重复导入，必须留痕
+        try { File.Delete(ImportFile(versionDir)); }
+        catch (Exception ex) { LogError("清除待导入标记失败", ex); }
     }
 
     /// <summary>启动服务器时检查未完成写入：有 pending 就回滚到最近一次有效快照。</summary>
@@ -163,7 +165,9 @@ public static class IdbMirrorStore
 
     public static void ClearCleanMarker(int port)
     {
-        try { if (port > 0) File.Delete(CleanMarker(port)); } catch { }
+        // 标记残留会在下次启动时再次清空浏览器数据，必须留痕
+        try { if (port > 0) File.Delete(CleanMarker(port)); }
+        catch (Exception ex) { LogError("清除存档库清理标记失败", ex); }
     }
 
     /// <summary>删除该版本的镜像、快照与待导入文件（版本目录被删除前调用）。</summary>

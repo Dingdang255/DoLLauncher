@@ -391,7 +391,7 @@ public static class SkinStyleApplier
     }
 
     private static void ApplyDeclaration(FrameworkElement element, ElementState state,
-        SkinDeclaration declaration, TransitionMap? transitions, AnimationBuilder animationBuilder)
+        SkinDeclaration declaration, SkinTransitionPlan? transitions, AnimationBuilder animationBuilder)
     {
         var property = declaration.Property.Trim().ToLowerInvariant();
         var value = declaration.Value.Trim();
@@ -406,7 +406,7 @@ public static class SkinStyleApplier
                 break;
 
             case "background-image":
-                if (TryReadUrl(value, out var imagePath)) ApplyBackgroundImage(element, state, imagePath);
+                if (SkinValueSyntax.TryReadUrl(value, out var imagePath)) ApplyBackgroundImage(element, state, imagePath);
                 break;
 
             case "background-size":
@@ -420,7 +420,7 @@ public static class SkinStyleApplier
             case "background":
             case "background-color":
             case "bg":
-                if (TryReadUrl(value, out var backgroundPath)) ApplyBackgroundImage(element, state, backgroundPath);
+                if (SkinValueSyntax.TryReadUrl(value, out var backgroundPath)) ApplyBackgroundImage(element, state, backgroundPath);
                 else ApplyBrush(element, state, "Background", value, transitions, "background");
                 break;
 
@@ -501,12 +501,12 @@ public static class SkinStyleApplier
                 break;
 
             case "animation-duration":
-                if (TryParseTimeMs(value, out var animationDuration))
+                if (SkinValueSyntax.TryParseTime(value, out var animationDuration))
                     animationBuilder.DurationMs = animationDuration;
                 break;
 
             case "animation-delay":
-                if (TryParseTimeMs(value, out var animationDelay))
+                if (SkinValueSyntax.TryParseTime(value, out var animationDelay))
                     animationBuilder.DelayMs = animationDelay;
                 break;
 
@@ -627,7 +627,7 @@ public static class SkinStyleApplier
     {
         if (element is not Panel panel || !SupportsPanelLayout(panel)) return;
 
-        var tokens = SplitTokens(raw);
+        var tokens = SkinValueSyntax.SplitTokens(raw);
         if (tokens.Count == 0 || !TryParseLength(tokens[0], out var first)) return;
         var second = first;
         if (tokens.Count > 1 && !TryParseLength(tokens[1], out second)) return;
@@ -813,7 +813,7 @@ public static class SkinStyleApplier
 
         double? width = null;
         Color? color = null;
-        foreach (var token in SplitTokens(raw))
+        foreach (var token in SkinValueSyntax.SplitTokens(raw))
         {
             if (IsNone(token))
             {
@@ -847,7 +847,7 @@ public static class SkinStyleApplier
     }
 
     private static void ApplyBrush(FrameworkElement element, ElementState state, string clrName, string raw,
-        TransitionMap? transitions, string cssProperty)
+        SkinTransitionPlan? transitions, string cssProperty)
     {
         var property = FindProperty(element.GetType(), clrName);
         if (property == null) return;
@@ -887,7 +887,7 @@ public static class SkinStyleApplier
         }
 
         // border: 1px solid #RRGGBB —— 只取宽度与颜色，线型 WPF 不支持
-        foreach (var token in SplitTokens(ResolveValue(raw)))
+        foreach (var token in SkinValueSyntax.SplitTokens(ResolveValue(raw)))
         {
             if (IsNone(token))
             {
@@ -907,7 +907,7 @@ public static class SkinStyleApplier
     }
 
     private static void ApplyCornerRadius(FrameworkElement element, ElementState state, CornerRadius radius,
-        TransitionMap? transitions)
+        SkinTransitionPlan? transitions)
     {
         if (element is Border border)
         {
@@ -939,7 +939,7 @@ public static class SkinStyleApplier
     }
 
     private static void ApplyOpacity(FrameworkElement element, ElementState state, string raw,
-        TransitionMap? transitions)
+        SkinTransitionPlan? transitions)
     {
         var text = raw.Trim();
         double opacity;
@@ -968,7 +968,7 @@ public static class SkinStyleApplier
     }
 
     private static void ApplyTransform(FrameworkElement element, ElementState state, string raw,
-        TransitionMap? transitions)
+        SkinTransitionPlan? transitions)
     {
         if (!SkinTransformSpec.TryParse(ResolveValue(raw), out var spec))
         {
@@ -1351,7 +1351,8 @@ public static class SkinStyleApplier
 
         // 只有本次状态涉及动画、或上次确实播放过状态动画时才动关键帧；
         // 否则保持原有过渡逻辑，避免无状态动画的皮肤被重启动画。
-        var animationPath = state.StateAnimationApplied || ActiveStatesDeclareAnimation(state);
+        var animationPath = state.StateAnimationApplied ||
+                            SkinRuleState.DeclaresAnimation(state.StateRules, state.ActiveStates);
 
         SkinAnimationRunner.StopTransitions(element);
         if (animationPath)
@@ -1369,10 +1370,10 @@ public static class SkinStyleApplier
         // 状态声明的动画统一收集到 builder；同一元素命中多条状态动画时，
         // AnimationBuilder 按声明顺序逐条覆盖，因此以最后一条有效声明为准（后声明覆盖先声明）。
         var animationBuilder = new AnimationBuilder();
-        var transitions = BuildTransitions(state);
+        var transitions = SkinRuleState.BuildTransitions(state.BaseRules, state.StateRules, state.ActiveStates);
         foreach (var rule in state.StateRules)
         {
-            if (!RuleActiveForStates(rule, state.ActiveStates)) continue;
+            if (!SkinRuleState.IsActiveForStates(rule, state.ActiveStates)) continue;
             foreach (var declaration in rule.Declarations)
                 ApplyDeclaration(element, state, declaration, transitions, animationBuilder);
         }
@@ -1398,143 +1399,8 @@ public static class SkinStyleApplier
         // 既没有状态动画也没有基础动画：保持停止（StopKeyframes 已完成）
     }
 
-    /// <summary>当前激活的状态规则里是否有 animation 声明（含 <c>animation: none</c>）。</summary>
-    private static bool ActiveStatesDeclareAnimation(ElementState state)
-    {
-        foreach (var rule in state.StateRules)
-        {
-            if (!RuleActiveForStates(rule, state.ActiveStates)) continue;
-
-            foreach (var declaration in rule.Declarations)
-            {
-                var property = declaration.Property.Trim().ToLowerInvariant();
-                if (property is "animation" or "animation-name" or "animation-duration" or "animation-delay"
-                    or "animation-timing-function" or "animation-iteration-count"
-                    or "animation-direction" or "animation-fill-mode") return true;
-            }
-        }
-        return false;
-    }
-
     private static bool IsPressed(FrameworkElement element)
         => element is ButtonBase button ? button.IsPressed : PressedElements.Contains(element);
-
-    private static bool RuleActiveForStates(SkinStyleRule rule, HashSet<string> active)
-    {
-        foreach (var selector in rule.Selectors)
-        {
-            if (!selector.HasStates) return true;
-            if (selector.States.All(active.Contains)) return true;
-        }
-        return false;
-    }
-
-    // ---------- 过渡 ----------
-
-    private sealed class TransitionMap
-    {
-        private readonly List<SkinTransitionSpec> _specs = new();
-
-        public void Add(SkinTransitionSpec spec)
-        {
-            if (spec.DurationMs > 0) _specs.Add(spec);
-        }
-
-        /// <summary>查找某个 CSS 属性的过渡；<c>all</c> 兜底。</summary>
-        public SkinTransitionSpec? For(string property)
-        {
-            var normalized = NormalizeCssProperty(property);
-            foreach (var spec in _specs)
-            {
-                foreach (var candidate in spec.Properties)
-                {
-                    var name = NormalizeCssProperty(candidate);
-                    if (name == "all" || name == normalized) return spec;
-                }
-            }
-            return null;
-        }
-    }
-
-    /// <summary>把 transition 长写（property/duration/delay/timing-function）拼成一条过渡。</summary>
-    private sealed class TransitionBuilder
-    {
-        public List<string> Properties { get; } = new();
-        public double DurationMs { get; set; }
-        public double DelayMs { get; set; }
-        public string Timing { get; set; } = "ease";
-        public bool HasDuration { get; set; }
-
-        public void TryAdd(TransitionMap map)
-        {
-            if (!HasDuration || DurationMs <= 0) return;
-            map.Add(new SkinTransitionSpec
-            {
-                Properties = Properties.Count == 0 ? new[] { "all" } : Properties.ToArray(),
-                DurationMs = DurationMs,
-                DelayMs = DelayMs,
-                TimingFunction = Timing,
-            });
-        }
-    }
-
-    private static TransitionMap BuildTransitions(ElementState state)
-    {
-        var map = new TransitionMap();
-        var builder = new TransitionBuilder();
-
-        foreach (var rule in state.BaseRules) CollectTransitionDeclarations(rule, builder, map);
-        foreach (var rule in state.StateRules)
-        {
-            if (!RuleActiveForStates(rule, state.ActiveStates)) continue;
-            CollectTransitionDeclarations(rule, builder, map);
-        }
-
-        builder.TryAdd(map);
-        return map;
-    }
-
-    private static void CollectTransitionDeclarations(SkinStyleRule rule, TransitionBuilder builder,
-        TransitionMap map)
-    {
-        foreach (var declaration in rule.Declarations)
-        {
-            var property = declaration.Property.Trim().ToLowerInvariant();
-            var value = declaration.Value.Trim();
-
-            switch (property)
-            {
-                case "transition":
-                    if (SkinTransitionSpec.TryParse(value, out var spec)) map.Add(spec);
-                    break;
-                case "transition-property":
-                    builder.Properties.AddRange(SplitTokens(value));
-                    break;
-                case "transition-duration":
-                    if (TryParseTimeMs(value, out var duration))
-                    {
-                        builder.DurationMs = duration;
-                        builder.HasDuration = true;
-                    }
-                    break;
-                case "transition-delay":
-                    if (TryParseTimeMs(value, out var delay)) builder.DelayMs = delay;
-                    break;
-                case "transition-timing-function":
-                    builder.Timing = value;
-                    break;
-            }
-        }
-    }
-
-    private static string NormalizeCssProperty(string? property) => (property ?? string.Empty)
-        .Trim().ToLowerInvariant() switch
-        {
-            "background-color" or "bg" => "background",
-            "foreground" => "color",
-            "border-radius" or "radius" => "corner-radius",
-            var text => text,
-        };
 
     // ---------- 顺序重排 ----------
 
@@ -1783,34 +1649,6 @@ public static class SkinStyleApplier
         var sheet = _sheet;
         if (sheet == null) return;
         SkinAnimationRunner.Attach(element, sheet, spec);
-    }
-
-    private static bool TryParseTimeMs(string text, out double milliseconds)
-    {
-        milliseconds = 0;
-        var raw = text.Trim().ToLowerInvariant();
-        if (raw.Length == 0) return false;
-
-        double value;
-        if (raw.EndsWith("ms", StringComparison.Ordinal))
-        {
-            if (!double.TryParse(raw[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return false;
-        }
-        else if (raw.EndsWith("s", StringComparison.Ordinal))
-        {
-            if (!double.TryParse(raw[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return false;
-            value *= 1000;
-        }
-        else
-        {
-            return false;
-        }
-
-        if (!double.IsFinite(value) || value < 0) return false;
-        milliseconds = value;
-        return true;
     }
 
     private static void WarnOnce(string key, string message)
@@ -2209,7 +2047,7 @@ public static class SkinStyleApplier
     private static TextDecorationCollection? ParseTextDecorations(string text)
     {
         var collection = new TextDecorationCollection();
-        foreach (var token in SplitTokens(text))
+        foreach (var token in SkinValueSyntax.SplitTokens(text))
         {
             switch (token.ToLowerInvariant())
             {
@@ -2269,7 +2107,7 @@ public static class SkinStyleApplier
     private static bool TryParseThickness(string text, out Thickness thickness)
     {
         thickness = default;
-        var tokens = SplitTokens(text);
+        var tokens = SkinValueSyntax.SplitTokens(text);
         if (tokens.Count is < 1 or > 4) return false;
 
         var numbers = new double[tokens.Count];
@@ -2289,7 +2127,7 @@ public static class SkinStyleApplier
     private static bool TryParseCornerRadius(string text, out CornerRadius radius)
     {
         radius = default;
-        var tokens = SplitTokens(text);
+        var tokens = SkinValueSyntax.SplitTokens(text);
         if (tokens.Count is < 1 or > 4) return false;
 
         var numbers = new double[tokens.Count];
@@ -2306,49 +2144,14 @@ public static class SkinStyleApplier
         return true;
     }
 
-    private static List<string> SplitTokens(string text) =>
-        text.Split(new[] { ' ', '\t', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-
     private static bool IsNone(string value) =>
         value.Equals("none", StringComparison.OrdinalIgnoreCase)
         || value.Equals("transparent", StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryReadUrl(string raw, out string path)
-    {
-        path = string.Empty;
-        var index = raw.IndexOf("url(", StringComparison.OrdinalIgnoreCase);
-        if (index < 0) return false;
-
-        var start = index + 4;
-        var end = raw.IndexOf(')', start);
-        if (end < 0) return false;
-
-        path = raw[start..end].Trim().Trim('"', '\'').Trim();
-        return path.Length > 0;
-    }
-
-    private static bool TryParseVar(string raw, out string name, out string? fallback)
-    {
-        name = string.Empty;
-        fallback = null;
-        if (!raw.StartsWith("var(", StringComparison.OrdinalIgnoreCase)) return false;
-
-        var open = raw.IndexOf('(');
-        var close = raw.LastIndexOf(')');
-        if (open < 0 || close <= open) return false;
-
-        var body = raw[(open + 1)..close];
-        var comma = body.IndexOf(',');
-        name = (comma >= 0 ? body[..comma] : body).Trim();
-        if (name.StartsWith("--", StringComparison.Ordinal)) name = name[2..].Trim();
-        if (comma >= 0) fallback = body[(comma + 1)..].Trim();
-        return name.Length > 0;
-    }
-
     private static string ResolveValue(string raw, int depth = 0)
     {
         if (depth > 8) return raw;
-        if (!TryParseVar(raw, out var name, out var fallback)) return raw;
+        if (!SkinValueSyntax.TryParseVariable(raw, out var name, out var fallback)) return raw;
 
         if (_variables.TryGetValue(name, out var variable) && !string.IsNullOrWhiteSpace(variable))
             return ResolveValue(variable, depth + 1);
@@ -2359,7 +2162,7 @@ public static class SkinStyleApplier
     private static bool TryGetPaletteReference(string raw, out string key)
     {
         key = string.Empty;
-        return TryParseVar(raw, out var name, out _) && TryMapPaletteKey(name, out key);
+        return SkinValueSyntax.TryParseVariable(raw, out var name, out _) && TryMapPaletteKey(name, out key);
     }
 
     /// <summary>把 <c>--accent</c> / <c>--card-hover</c> 这类变量名映射到主题调色板键。</summary>

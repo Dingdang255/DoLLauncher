@@ -301,9 +301,10 @@ public sealed class StaticServer : ILocalServer
                 Interlocked.Increment(ref _requestCount);
                 await RouteAsync(stream, request.Value.Header, request.Value.Leftover, ct);
             }
-            catch
+            catch (Exception ex)
             {
-                // 单个请求失败不应该影响服务器
+                // 单个请求失败不应该影响服务器，但异常原因要留痕
+                LogThrottled($"请求处理失败（{_versionName}）：{ex.GetType().Name} {ex.Message}");
             }
         }
     }
@@ -318,6 +319,16 @@ public sealed class StaticServer : ILocalServer
 
         var method = parts[0].ToUpperInvariant();
         var target = parts[1];
+
+        // 只接受本机回环地址 + 当前端口：攻击者域名解析到 127.0.0.1 后 Host 对不上，直接拒绝
+        if (!IsHostAllowed(lines))
+        {
+            LogThrottled($"已拒绝 Host 不在白名单的请求（{_versionName}）：{GetHeader(lines, "host") ?? "(空)"}");
+            await WriteTextAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                "403 Forbidden", method, ct);
+            return;
+        }
+
         var query = string.Empty;
         var q = target.IndexOf('?');
         if (q >= 0)
@@ -399,6 +410,15 @@ public sealed class StaticServer : ILocalServer
     private async Task HandleApiAsync(NetworkStream stream, string method, string path, string query,
         string[] lines, byte[] leftover, CancellationToken ct)
     {
+        // 写接口只接受同源页面：跨站浏览器请求一定带 Origin，启动器内的 HttpClient 不带
+        if (method is not ("GET" or "HEAD") && !IsOriginAllowed(lines))
+        {
+            LogThrottled($"已拒绝跨站写请求（{_versionName}）：{path} Origin={GetHeader(lines, "origin")}");
+            await WriteTextAsync(stream, 403, "Forbidden", "text/plain; charset=utf-8",
+                "403 Forbidden", method, ct);
+            return;
+        }
+
         var q = ParseQuery(query);
         var file = q.GetValueOrDefault("file", "");
 
@@ -2618,6 +2638,30 @@ public sealed class StaticServer : ILocalServer
     private static async Task WriteTextAsync(NetworkStream stream, int code, string reason, string contentType,
         string text, string method, CancellationToken ct)
         => await WriteBytesAsync(stream, code, reason, contentType, Encoding.UTF8.GetBytes(text), method, ct);
+
+    /// <summary>
+    /// Host 白名单：只有 127.0.0.1 / localhost 加当前端口算作自己。
+    /// DNS rebinding 会把攻击者域名解析到 127.0.0.1，但浏览器发出的 Host 仍是攻击者域名，因此在这里拦住。
+    /// </summary>
+    private bool IsHostAllowed(string[] lines)
+    {
+        var host = GetHeader(lines, "host");
+        if (string.IsNullOrEmpty(host)) return false;
+        return host.Equals("127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase)
+               || host.Equals("localhost:" + Port, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 写接口的 Origin 校验：浏览器对跨站写请求一定带 Origin，只要带了就必须是本页面自己的源。
+    /// 不带 Origin 的请求来自启动器内的 HttpClient（剧情模拟下发等），放行。
+    /// </summary>
+    private bool IsOriginAllowed(string[] lines)
+    {
+        var origin = GetHeader(lines, "origin");
+        if (string.IsNullOrEmpty(origin)) return true;
+        return origin.Equals("http://127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase)
+               || origin.Equals("http://localhost:" + Port, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string? GetHeader(string[] lines, string name)
     {

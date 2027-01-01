@@ -66,35 +66,6 @@ public static class MauiSkinStyler
     /// <summary>某个属性在状态应用前的值。</summary>
     private readonly record struct Baseline(object? Value, bool WasSet);
 
-    /// <summary>收集 transition 声明，按属性名查询（后声明覆盖先声明）。</summary>
-    private sealed class TransitionMap
-    {
-        private readonly List<SkinTransitionSpec> _specs = new();
-
-        public bool IsEmpty => _specs.Count == 0;
-
-        public void Add(SkinTransitionSpec spec)
-        {
-            if (spec.DurationMs > 0) _specs.Add(spec);
-        }
-
-        public SkinTransitionSpec? For(string property)
-        {
-            SkinTransitionSpec? found = null;
-            foreach (var spec in _specs)
-            {
-                foreach (var name in spec.Properties)
-                {
-                    if (!name.Equals("all", StringComparison.OrdinalIgnoreCase)
-                        && !name.Equals(property, StringComparison.OrdinalIgnoreCase)) continue;
-                    found = spec;
-                    break;
-                }
-            }
-            return found;
-        }
-    }
-
     /// <summary>按声明顺序累积 animation 简写与各长写属性。</summary>
     private sealed class AnimationBuilder
     {
@@ -307,7 +278,7 @@ public static class MauiSkinStyler
     }
 
     private static void ApplyDeclaration(VisualElement element, ElementState state,
-        SkinDeclaration declaration, TransitionMap? transitions, AnimationBuilder? animations, bool stateLayer)
+        SkinDeclaration declaration, SkinTransitionPlan? transitions, AnimationBuilder? animations, bool stateLayer)
     {
         var property = declaration.Property.Trim().ToLowerInvariant();
         var value = declaration.Value.Trim();
@@ -332,7 +303,7 @@ public static class MauiSkinStyler
             case "background":
             case "background-color":
             case "bg":
-                if (TryReadUrl(value, out var backgroundPath)) ApplyBackgroundImage(element, backgroundPath);
+                if (SkinValueSyntax.TryReadUrl(value, out var backgroundPath)) ApplyBackgroundImage(element, backgroundPath);
                 else if (TryParseColor(ResolveValue(value), out var background))
                 {
                     var backgroundSpec = transitions?.For("background") ?? transitions?.For("background-color");
@@ -346,7 +317,7 @@ public static class MauiSkinStyler
                 break;
 
             case "background-image":
-                if (TryReadUrl(value, out var imagePath)) ApplyBackgroundImage(element, imagePath);
+                if (SkinValueSyntax.TryReadUrl(value, out var imagePath)) ApplyBackgroundImage(element, imagePath);
                 break;
 
             case "border-color":
@@ -451,12 +422,12 @@ public static class MauiSkinStyler
                 break;
 
             case "animation-duration":
-                if (animations != null && TryParseTimeMs(value, out var animationDuration))
+                if (animations != null && SkinValueSyntax.TryParseTime(value, out var animationDuration))
                     animations.DurationMs = animationDuration;
                 break;
 
             case "animation-delay":
-                if (animations != null && TryParseTimeMs(value, out var animationDelay))
+                if (animations != null && SkinValueSyntax.TryParseTime(value, out var animationDelay))
                     animations.DelayMs = animationDelay;
                 break;
 
@@ -570,7 +541,8 @@ public static class MauiSkinStyler
         if (sheet == null) return;
 
         // 只有本次状态涉及动画、或上次确实播放过状态动画时才动关键帧
-        var animationPath = state.StateAnimationApplied || ActiveStatesDeclareAnimation(state);
+        var animationPath = state.StateAnimationApplied ||
+                            SkinRuleState.DeclaresAnimation(state.StateRules, state.ActiveStates);
 
         MauiSkinAnimationRunner.StopTransitions(element);
         if (animationPath)
@@ -595,11 +567,11 @@ public static class MauiSkinStyler
         state.HasBaseAnimation = baseAnimations.HasValue;
 
         // 应用当前激活的状态规则
-        var transitions = BuildTransitions(state);
+        var transitions = SkinRuleState.BuildTransitions(state.BaseRules, state.StateRules, state.ActiveStates);
         var stateAnimations = new AnimationBuilder();
         foreach (var rule in state.StateRules)
         {
-            if (!RuleActiveForStates(rule, state.ActiveStates)) continue;
+            if (!SkinRuleState.IsActiveForStates(rule, state.ActiveStates)) continue;
             foreach (var declaration in rule.Declarations)
                 ApplyDeclaration(element, state, declaration, transitions, stateAnimations, true);
         }
@@ -613,57 +585,6 @@ public static class MauiSkinStyler
             MauiSkinAnimationRunner.Attach(element, sheet, spec);
         else if (state.HasBaseAnimation && state.BaseAnimation != null)
             MauiSkinAnimationRunner.Attach(element, sheet, state.BaseAnimation);
-    }
-
-    private static bool ActiveStatesDeclareAnimation(ElementState state)
-    {
-        foreach (var rule in state.StateRules)
-        {
-            if (!RuleActiveForStates(rule, state.ActiveStates)) continue;
-            foreach (var declaration in rule.Declarations)
-            {
-                var property = declaration.Property.Trim().ToLowerInvariant();
-                if (property is "animation" or "animation-name" or "animation-duration" or "animation-delay"
-                    or "animation-timing-function" or "animation-iteration-count"
-                    or "animation-direction" or "animation-fill-mode") return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool RuleActiveForStates(SkinStyleRule rule, HashSet<string> active)
-    {
-        foreach (var selector in rule.Selectors)
-        {
-            if (!selector.HasStates) return true;
-            if (selector.States.All(active.Contains)) return true;
-        }
-        return false;
-    }
-
-    private static TransitionMap BuildTransitions(ElementState state)
-    {
-        var map = new TransitionMap();
-
-        void Collect(List<SkinStyleRule> rules)
-        {
-            foreach (var rule in rules)
-            {
-                foreach (var declaration in rule.Declarations)
-                {
-                    var property = declaration.Property.Trim().ToLowerInvariant();
-                    if (property is not ("transition" or "transition-property" or "transition-duration"
-                        or "transition-delay" or "transition-timing-function")) continue;
-                    if (property == "transition" && SkinTransitionSpec.TryParse(declaration.Value, out var spec))
-                        map.Add(spec);
-                }
-            }
-        }
-
-        // 基础规则里声明的 transition 同样生效（常见写法：.btn { transition: background 160ms; }）
-        Collect(state.BaseRules);
-        Collect(state.StateRules);
-        return map;
     }
 
     private static void ResetTransformToBase(VisualElement element, ElementState state, bool resetWhenNoBase)
@@ -887,34 +808,6 @@ public static class MauiSkinStyler
         _ => 0,
     };
 
-    private static bool TryParseTimeMs(string raw, out double milliseconds)
-    {
-        milliseconds = 0;
-        var text = (raw ?? string.Empty).Trim().ToLowerInvariant();
-        if (text.Length == 0) return false;
-
-        double value;
-        if (text.EndsWith("ms", StringComparison.Ordinal))
-        {
-            if (!double.TryParse(text[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return false;
-        }
-        else if (text.EndsWith("s", StringComparison.Ordinal))
-        {
-            if (!double.TryParse(text[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                return false;
-            value *= 1000;
-        }
-        else
-        {
-            return false;
-        }
-
-        if (!double.IsFinite(value) || value < 0) return false;
-        milliseconds = value;
-        return true;
-    }
-
     private static void ApplyTextColor(VisualElement element, Color color)
     {
         if (element is Label label) Set(label, Label.TextColorProperty, color);
@@ -985,7 +878,7 @@ public static class MauiSkinStyler
 
     private static void ApplyGap(VisualElement element, string raw)
     {
-        var tokens = SplitTokens(raw);
+        var tokens = SkinValueSyntax.SplitTokens(raw);
         if (tokens.Count == 0 || !TryParseLength(tokens[0], out var first)) return;
         var second = first;
         if (tokens.Count > 1 && !TryParseLength(tokens[1], out second)) return;
@@ -1227,45 +1120,13 @@ public static class MauiSkinStyler
     private static string ResolveValue(string raw, int depth = 0)
     {
         if (depth > 8) return raw;
-        if (!TryParseVar(raw, out var name, out var fallback)) return raw;
+        if (!SkinValueSyntax.TryParseVariable(raw, out var name, out var fallback)) return raw;
 
         var key = SkinPalette.NormalizeKey(name);
         if (_variables.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
             return ResolveValue(value, depth + 1);
 
         return fallback != null ? ResolveValue(fallback, depth + 1) : raw;
-    }
-
-    private static bool TryParseVar(string raw, out string name, out string? fallback)
-    {
-        name = string.Empty;
-        fallback = null;
-        if (!raw.StartsWith("var(", StringComparison.OrdinalIgnoreCase)) return false;
-
-        var open = raw.IndexOf('(');
-        var close = raw.LastIndexOf(')');
-        if (open < 0 || close <= open) return false;
-
-        var body = raw[(open + 1)..close];
-        var comma = body.IndexOf(',');
-        name = (comma >= 0 ? body[..comma] : body).Trim();
-        if (name.StartsWith("--", StringComparison.Ordinal)) name = name[2..].Trim();
-        if (comma >= 0) fallback = body[(comma + 1)..].Trim();
-        return name.Length > 0;
-    }
-
-    private static bool TryReadUrl(string raw, out string path)
-    {
-        path = string.Empty;
-        var index = raw.IndexOf("url(", StringComparison.OrdinalIgnoreCase);
-        if (index < 0) return false;
-
-        var start = index + 4;
-        var end = raw.IndexOf(')', start);
-        if (end < 0) return false;
-
-        path = raw[start..end].Trim().Trim('"', '\'').Trim();
-        return path.Length > 0;
     }
 
     private static bool TryParseColor(string raw, out Color color)
@@ -1347,7 +1208,7 @@ public static class MauiSkinStyler
     private static bool TryParseRadius(string text, out double value)
     {
         value = 0;
-        var tokens = SplitTokens(text);
+        var tokens = SkinValueSyntax.SplitTokens(text);
         if (tokens.Count == 0) return false;
 
         double? first = null;
@@ -1370,7 +1231,7 @@ public static class MauiSkinStyler
     internal static bool TryParseThickness(string text, out Thickness thickness)
     {
         thickness = default;
-        var tokens = SplitTokens(text);
+        var tokens = SkinValueSyntax.SplitTokens(text);
         if (tokens.Count is < 1 or > 4) return false;
 
         var numbers = new double[tokens.Count];
@@ -1406,11 +1267,6 @@ public static class MauiSkinStyler
             _ => first,
         };
     }
-
-    private static List<string> SplitTokens(string text) =>
-        (text ?? string.Empty)
-        .Split(new[] { ' ', '\t', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
-        .ToList();
 
     private static IEnumerable<Element> VisualChildren(Element element)
     {

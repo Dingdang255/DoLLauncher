@@ -479,6 +479,7 @@ public static class AndroidSkinStore
             }
             sheet.Warnings.InsertRange(0, warnings);
             foreach (var warning in sheet.Warnings) LogService.Append("[美化包] " + warning);
+            LogService.Append("[美化包] " + SkinConformance.BuildSummary(sheet));
 
             _sheet = sheet;
             _sheetCacheKey = cacheKey;

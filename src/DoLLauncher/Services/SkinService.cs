@@ -1252,6 +1252,7 @@ public static class SkinService
                         StyleSheetPath = relative;
                         if (sheet.Warnings.Count > 0)
                             LogService.Append("美化包样式表告警：" + string.Join("；", sheet.Warnings.Take(6)));
+                        LogService.Append(SkinConformance.BuildSummary(sheet));
                     }
                     catch (Exception ex)
                     {

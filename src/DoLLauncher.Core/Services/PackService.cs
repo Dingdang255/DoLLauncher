@@ -326,7 +326,8 @@ public static class PackService
             // 只有新建的版本目录才整体回滚；导入模组到现有版本时不能删目标目录
             if (newFolder != null)
             {
-                try { Directory.Delete(dest, recursive: true); } catch { }
+                try { Directory.Delete(dest, recursive: true); }
+                catch (Exception ex) { log($"回滚删除目录失败：versions\\{newFolder} - {ex.Message}"); }
                 log($"导入失败，已回滚并删除目录：versions\\{newFolder}");
             }
             throw;

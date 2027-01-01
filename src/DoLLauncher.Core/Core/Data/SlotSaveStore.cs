@@ -206,7 +206,9 @@ public static class SlotSaveStore
             AtomicWrite(SlotFile(versionDir, slot), saveJson);
             if (string.IsNullOrWhiteSpace(detailsJson))
             {
-                try { File.Delete(DetailsFile(versionDir, slot)); } catch { }
+                // 详情清空失败会让槽位继续显示旧详情，必须记录
+                try { File.Delete(DetailsFile(versionDir, slot)); }
+                catch (Exception ex) { LogError($"清除槽位 {slot} 旧详情失败", ex); }
             }
             else
             {
@@ -276,7 +278,8 @@ public static class SlotSaveStore
                 {
                     foreach (var file in Directory.EnumerateFiles(root, "slot-*"))
                     {
-                        try { File.Delete(file); } catch { }
+                        try { File.Delete(file); }
+                        catch (Exception ex) { LogError("清空槽位时删除失败：" + Path.GetFileName(file), ex); }
                     }
                 }
                 else
